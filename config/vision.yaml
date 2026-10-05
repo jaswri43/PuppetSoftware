@@ -1,0 +1,34 @@
+# All distances marked "shoulder widths" are relative to the guest's apparent
+# shoulder width, so thresholds work the same near or far from the camera.
+
+camera:
+  source: 0              # webcam index or path to a video file (override with --source)
+  width: 1280
+  height: 720
+  mirror_display: true   # display only; classification always uses unmirrored coordinates
+
+pose:
+  model: models/pose_landmarker_full.task   # switch to pose_landmarker_lite.task if FPS is low
+  num_poses: 2           # primary guest = pose with the largest shoulder width
+  min_visibility: 0.5    # landmarks below this are ignored
+
+presence:
+  arrive_seconds: 1.0        # continuous, centered presence needed to count as arrived
+  center_band: [0.25, 0.75]  # shoulder-midpoint x range (fraction of frame width) for arriving
+  leave_seconds: 2.0         # no pose for this long after arrival = guest_left
+  linger_seconds: 8.0        # time since arrival before guest_lingering (once per visit)
+
+gestures:
+  wave:
+    window_s: 1.5        # rolling window for counting direction reversals
+    min_reversals: 2     # reversals in the window needed to fire
+    min_amplitude: 0.25  # swing size, in shoulder widths, for a reversal to count
+    cooldown_s: 3.0
+  arms_up:
+    head_top_offset: 0.5 # head top = nose y minus this many shoulder widths
+    hold_s: 0.3          # both wrists above head top for this long
+    cooldown_s: 4.0
+  too_close:
+    shoulder_width_frac: 0.45  # shoulder width as a fraction of frame width
+    hold_s: 0.5
+    cooldown_s: 5.0

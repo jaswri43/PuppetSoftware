@@ -1,0 +1,5 @@
+# Top-level app settings.
+theme: ulric          # loads content/<theme>/character.yaml
+backend: mock         # mock | serial  (override with --backend)
+log_dir: logs         # serial logs are written here as serial_<timestamp>.log
+recent_lines: 12      # how many sent serial lines the backend keeps for the overlay

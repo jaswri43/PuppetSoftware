@@ -1,0 +1,31 @@
+name: Ulric
+
+# Named LED colors (RRGGBB). Reactions refer to these by name.
+colors:
+  idle: "7D4CC9"
+  attention: "E0A44A"
+  alarm: "E0584A"
+
+# TEMPORARY (milestone 1): direct event -> action mapping. Replaced by the
+# character state machine in a later milestone.
+#   actions: list of {led: <color>} | {servo: <channel>, pos: 0.0-1.0} | {fx: FIZZLE|RAINBOW|FLASH, color: <color>}
+#   hold_s:  after this long, servo channels touched by this reaction return to rest
+reactions:
+  guest_arrived:
+    actions: [{led: attention}, {servo: head, pos: 0.6}]
+    hold_s: 1.5
+  wave:
+    actions: [{servo: rarm, pos: 0.7}]
+    hold_s: 1.5
+  arms_up:
+    actions: [{fx: FLASH, color: alarm}, {servo: larm, pos: 0.8}, {servo: rarm, pos: 0.8}]
+    hold_s: 2.0
+  too_close:
+    actions: [{servo: head, pos: 0.0}, {fx: FLASH, color: alarm}]
+    hold_s: 1.5
+  guest_lingering:
+    actions: [{led: attention}]
+    hold_s: 0
+  guest_left:
+    actions: [{led: idle}]
+    hold_s: 0

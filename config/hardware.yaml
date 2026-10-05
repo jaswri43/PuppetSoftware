@@ -1,0 +1,20 @@
+serial:
+  port: auto            # "auto" picks the first likely Arduino, or e.g. COM3 / /dev/ttyACM0
+  baud: 115200
+  ready_timeout_s: 3.0  # how long to wait for the Arduino's READY after opening the port
+
+output:
+  rate_hz: 40           # main loop rate: logic, servo output and the debug window
+  min_change_deg: 2     # skip servo updates smaller than this (returning to rest always sends)
+
+# Logical channel -> servo. Normalized position 0.0 = rest, 1.0 = fully pulled.
+# pos maps linearly from rest toward max (or toward min when invert: true),
+# then clamps to [min, max]. Angles are integer degrees, 0-180.
+#
+# CALIBRATE ME: these are placeholders until the rig is built. Find each servo's
+# rest angle with the strings slack-but-not-loose, then the safe travel limits.
+servos:
+  head: {cmd: HEAD, rest: 90, min: 60, max: 130, invert: false}
+  larm: {cmd: LARM, rest: 20, min: 10, max: 150, invert: false}
+  rarm: {cmd: RARM, rest: 20, min: 10, max: 150, invert: false}
+  jaw:  {cmd: JAW,  rest: 90, min: 80, max: 120, invert: false}

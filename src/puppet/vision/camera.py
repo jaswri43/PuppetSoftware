@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 import time
 from pathlib import Path
 
@@ -27,7 +28,10 @@ class Camera:
                 raise FileNotFoundError(f"video file not found: {path}")
             self._cap = cv2.VideoCapture(str(path))
         else:
-            self._cap = cv2.VideoCapture(int(source))
+            # On Windows the default backend (MSMF) can hang forever in native code
+            # opening some webcams, where Ctrl+C can't interrupt it. DirectShow doesn't.
+            api = cv2.CAP_DSHOW if sys.platform == "win32" else cv2.CAP_ANY
+            self._cap = cv2.VideoCapture(int(source), api)
             self._cap.set(cv2.CAP_PROP_FRAME_WIDTH, width)
             self._cap.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
         if not self._cap.isOpened():

@@ -23,6 +23,8 @@ from typing import Mapping, Protocol
 import cv2
 import numpy as np
 
+from puppet.config import TrackingConfig
+
 log = logging.getLogger(__name__)
 
 LANDMARK_NAMES = (
@@ -90,11 +92,79 @@ class PoseFrame:
         return nose.y - offset * self.shoulder_width * self.aspect
 
 
-def select_primary(poses: list[PoseFrame]) -> PoseFrame | None:
-    """Primary guest = largest shoulder width (closest person). Poses without one rank last."""
-    if not poses:
-        return None
-    return max(poses, key=lambda p: p.shoulder_width or 0.0)
+class PrimaryTracker:
+    """Picks the primary guest and sticks with them across frames.
+
+    MediaPipe gives no person IDs, so the guest is followed by matching each
+    frame's poses to the last known shoulder midpoint. The lock survives brief
+    dropouts (lost_seconds), and another person only takes over after clearly
+    outscoring the guest (switch_margin) for switch_seconds. Score is shoulder
+    width (closeness), reduced the farther someone is from center_x.
+
+    Each new lock gets a new guest_id, so callers can tell a switch from the
+    same guest reappearing. Poses without both shoulders are never selected.
+    """
+
+    def __init__(self, cfg: TrackingConfig, center_x: float = 0.5):
+        self.cfg = cfg
+        self.center_x = center_x
+        self.guest_id: int | None = None
+        self._last: PoseFrame | None = None   # guest's most recent pose
+        self._last_seen = 0.0
+        self._challenge_since: float | None = None
+        self._next_id = 1
+
+    def score(self, pose: PoseFrame) -> float:
+        off_center = min(1.0, abs(pose.shoulder_mid[0] - self.center_x) / 0.5)
+        return pose.shoulder_width * (1.0 - self.cfg.center_weight * off_center)
+
+    def update(self, poses: list[PoseFrame], t: float) -> PoseFrame | None:
+        """The guest's pose this frame, or None if the guest isn't visible."""
+        cands = [p for p in poses if p.shoulder_mid is not None and p.shoulder_width]
+        current = None
+        if self._last is not None:
+            current = self._match(cands)
+            if current is not None:
+                self._last, self._last_seen = current, t
+            elif t - self._last_seen > self.cfg.lost_seconds:
+                self._last = self.guest_id = None
+
+        if self._last is None:
+            if not cands:
+                return None
+            return self._lock(max(cands, key=self.score), t)
+        if current is None:
+            return None  # guest briefly out of view: keep the lock, report nothing
+
+        others = [p for p in cands if p is not current]
+        best = max(others, key=self.score, default=None)
+        if best is not None and self.score(best) > self.cfg.switch_margin * self.score(current):
+            if self._challenge_since is None:
+                self._challenge_since = t
+            if t - self._challenge_since >= self.cfg.switch_seconds:
+                return self._lock(best, t)
+        else:
+            self._challenge_since = None
+        return current
+
+    def _match(self, cands: list[PoseFrame]) -> PoseFrame | None:
+        """Nearest candidate to the guest's last position, within match_distance shoulder widths."""
+        lx, ly = self._last.shoulder_mid
+        aspect = self._last.aspect
+        limit = self.cfg.match_distance * self._last.shoulder_width
+        best, best_d = None, limit
+        for p in cands:
+            d = math.hypot(p.shoulder_mid[0] - lx, (p.shoulder_mid[1] - ly) / aspect)
+            if d <= best_d:
+                best, best_d = p, d
+        return best
+
+    def _lock(self, pose: PoseFrame, t: float) -> PoseFrame:
+        self._last, self._last_seen = pose, t
+        self._challenge_since = None
+        self.guest_id = self._next_id
+        self._next_id += 1
+        return pose
 
 
 class PoseDetector:
@@ -146,6 +216,7 @@ class VisionResult:
     frame: np.ndarray            # BGR, unmirrored
     poses: list[PoseFrame]
     primary: PoseFrame | None
+    guest_id: int | None         # changes whenever the primary switches to a different person
 
 
 class FrameSource(Protocol):
@@ -163,10 +234,13 @@ class VisionWorker(threading.Thread):
     and the newest one is kept for display. Video files are paced to real time.
     """
 
-    def __init__(self, camera: FrameSource, detector: PoseDetector, max_pending: int = 256):
+    def __init__(
+        self, camera: FrameSource, detector: PoseDetector, tracker: PrimaryTracker, max_pending: int = 256
+    ):
         super().__init__(name="vision", daemon=True)
         self._camera = camera
         self._detector = detector
+        self._tracker = tracker
         self._lock = threading.Lock()
         self._pending: deque[VisionResult] = deque(maxlen=max_pending)
         self._latest: VisionResult | None = None
@@ -191,7 +265,8 @@ class VisionWorker(threading.Thread):
                     elif delay < -0.5:  # inference slower than real time: re-anchor, don't burst later
                         pace_origin = (now, ts)
                 poses = self._detector.detect(frame, ts)
-                result = VisionResult(seq, ts, frame, poses, select_primary(poses))
+                primary = self._tracker.update(poses, ts)
+                result = VisionResult(seq, ts, frame, poses, primary, self._tracker.guest_id)
                 seq += 1
                 with self._lock:
                     if len(self._pending) == self._pending.maxlen:

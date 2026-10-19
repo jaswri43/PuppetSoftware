@@ -76,6 +76,7 @@ Every command line is validated and logged to the console and
 | Servo rest / min / max / direction | `config/hardware.yaml` | `servos.<channel>.*` (**calibrate me**) |
 | Camera index or file, resolution, mirror | `config/vision.yaml` | `camera.*` |
 | Model file (full / lite), people tracked, visibility cutoff | `config/vision.yaml` | `pose.*` |
+| Primary-guest matching, dropout grace, switch margin/time, center preference | `config/vision.yaml` | `tracking.*` |
 | Arrive time, center band, leave time, linger time | `config/vision.yaml` | `presence.*` |
 | Wave window / reversals / amplitude / cooldown | `config/vision.yaml` | `gestures.wave.*` |
 | Arms-up head-top offset / hold / cooldown | `config/vision.yaml` | `gestures.arms_up.*` |
@@ -90,8 +91,18 @@ key stops the program with a message naming the file and key.
 Coordinates are MediaPipe-normalized and unmirrored, and y increases downward,
 so "above" means smaller y. Landmarks below `pose.min_visibility` are dropped.
 Distances are measured in the guest's **shoulder widths**, so thresholds hold
-up as people move nearer or farther. With several people in view, the
-**primary guest** is the one with the widest shoulders (the closest person).
+up as people move nearer or farther.
+
+- **Primary guest** (`PrimaryTracker` in `vision/pose.py`): with several people
+  in view, the first guest is the one with the best score, which is shoulder
+  width (closeness) reduced by distance from the center band (`center_weight`).
+  After that the tracker sticks with that person by matching each frame's
+  shoulder midpoint to where the guest was last seen (`match_distance`). It
+  keeps the lock through dropouts up to `lost_seconds`. Someone else takes
+  over only after scoring `switch_margin` times higher for `switch_seconds`.
+  Each new lock gets a new guest number (shown as `#N` in the overlay), and
+  the gesture detectors reset when it changes, so one person's motion never
+  counts toward another person's gesture.
 
 - **Presence:** *absent → arriving* when a pose's shoulder midpoint is in
   `center_band`. *arriving → present* after `arrive_seconds` (`guest_arrived`).
@@ -110,8 +121,11 @@ up as people move nearer or farther. With several people in view, the
 - A frame where a detector can't see what it needs (for example, the nose is
   hidden) is skipped without resetting that detector's hold timer.
 
-Known limitation: with two people at similar distances, the primary guest can
-switch between them from frame to frame.
+Known limitations: tracking uses position only, so if two people cross
+very close together the tracker can end up following the wrong one. Presence
+also still means "the tracked guest or whoever replaced them", so if the guest
+leaves while someone else stays in view, that person takes over without a
+`guest_left` / `guest_arrived` pair.
 
 ## Output
 
@@ -136,5 +150,5 @@ pytest
 ```
 
 The tests use synthetic poses with explicit timestamps and don't need a webcam.
-They cover presence, all three gestures, rig mapping/clamping/send-on-change,
+They cover presence, primary-guest tracking, all three gestures, rig mapping/clamping/send-on-change,
 the protocol, the reaction mapper, and config validation.

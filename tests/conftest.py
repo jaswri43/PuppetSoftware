@@ -12,6 +12,7 @@ from puppet.config import (
     PresenceConfig,
     ServoConfig,
     TooCloseConfig,
+    TrackingConfig,
     WaveConfig,
 )
 from puppet.vision.pose import PoseFrame
@@ -61,6 +62,13 @@ def frames(start: float, stop: float, fps: float = 30.0):
 @pytest.fixture
 def presence_cfg() -> PresenceConfig:
     return PresenceConfig(arrive_seconds=1.0, center_band=(0.25, 0.75), leave_seconds=2.0, linger_seconds=8.0)
+
+
+@pytest.fixture
+def tracking_cfg() -> TrackingConfig:
+    return TrackingConfig(
+        match_distance=0.75, lost_seconds=0.5, switch_margin=1.25, switch_seconds=0.5, center_weight=0.5
+    )
 
 
 @pytest.fixture

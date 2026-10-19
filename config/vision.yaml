@@ -9,8 +9,15 @@ camera:
 
 pose:
   model: models/pose_landmarker_full.task   # switch to pose_landmarker_lite.task if FPS is low
-  num_poses: 2           # primary guest = pose with the largest shoulder width
+  num_poses: 2           # people detected per frame; see tracking for who counts as the guest
   min_visibility: 0.5    # landmarks below this are ignored
+
+tracking:                # which person is "the guest", and when to switch to someone else
+  match_distance: 0.75   # max shoulder-midpoint move per frame, in shoulder widths, to count as the same person
+  lost_seconds: 0.5      # keep following the guest through dropouts this long before picking someone new
+  switch_margin: 1.25    # another person must score this many times higher than the guest to take over...
+  switch_seconds: 0.5    # ...continuously for this long
+  center_weight: 0.5     # score = shoulder width x (1 - center_weight x distance from center); 0 = closest only
 
 presence:
   arrive_seconds: 1.0        # continuous, centered presence needed to count as arrived
@@ -21,7 +28,7 @@ presence:
 gestures:
   wave:
     window_s: 1.5        # rolling window for counting direction reversals
-    min_reversals: 2     # reversals in the window needed to fire
+    min_reversals: 3     # reversals in the window needed to fire
     min_amplitude: 0.25  # swing size, in shoulder widths, for a reversal to count
     cooldown_s: 3.0
   arms_up:

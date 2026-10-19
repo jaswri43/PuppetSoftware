@@ -22,7 +22,7 @@ from puppet.output.rig import Rig
 from puppet.reactions import ReactionMapper
 from puppet.vision.camera import Camera
 from puppet.vision.gestures import GestureEngine
-from puppet.vision.pose import PoseDetector, VisionWorker
+from puppet.vision.pose import PoseDetector, PrimaryTracker, VisionWorker
 from puppet.vision.presence import PresenceState, PresenceTracker
 
 log = logging.getLogger("puppet")
@@ -75,7 +75,8 @@ def run(cfg: Config, show_window: bool) -> None:
         overlay = Overlay(cfg.vision, cfg.hardware.servos)
         cv2.namedWindow(WINDOW_NAME, cv2.WINDOW_NORMAL)
 
-    worker = VisionWorker(camera, detector)
+    lo, hi = cfg.vision.presence.center_band
+    worker = VisionWorker(camera, detector, PrimaryTracker(cfg.vision.tracking, center_x=(lo + hi) / 2))
     worker.start()
     log.info("running %s with %s backend, source=%r", cfg.character.name, cfg.app.backend, cam_cfg.source)
 
@@ -84,6 +85,7 @@ def run(cfg: Config, show_window: bool) -> None:
     last_tick = None
     loop_fps = 0.0
     vision_t = 0.0  # timestamp of the newest vision result, for presence time-in-state
+    guest_id = None
     try:
         while True:
             now = time.monotonic()
@@ -95,6 +97,11 @@ def run(cfg: Config, show_window: bool) -> None:
 
             for result in worker.drain():
                 vision_t = result.timestamp
+                if result.guest_id is not None and result.guest_id != guest_id:
+                    if guest_id is not None:
+                        log.info("primary guest switched to #%d", result.guest_id)
+                        gestures.reset()  # don't carry one person's motion history over to another
+                    guest_id = result.guest_id
                 events = presence.update(result.primary, result.timestamp)
                 events += gestures.update(
                     result.primary, result.timestamp, presence.state is PresenceState.PRESENT

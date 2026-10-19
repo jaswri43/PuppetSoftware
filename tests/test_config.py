@@ -23,6 +23,7 @@ def test_shipped_config_loads(project_root):
     [
         ("config/vision.yaml", "min_amplitude: 0.25", "min_amplitud: 0.25", "gestures.wave.min_amplitude is missing"),
         ("config/vision.yaml", "hold_s: 0.3", "hold_s: soon", "gestures.arms_up.hold_s must be float"),
+        ("config/vision.yaml", "switch_margin: 1.25", "switch_margin: 0.8", "tracking.switch_margin must be >= 1"),
         ("config/hardware.yaml", "rest: 90, min: 60", "rest: 50, min: 60", "need min <= rest <= max"),
         ("config/app.yaml", "backend: mock", "backend: wifi", "backend must be"),
         ("content/ulric/character.yaml", "{led: idle}", "{led: mauve}", "unknown color 'mauve'"),

@@ -83,6 +83,15 @@ class PresenceConfig:
 
 
 @dataclass(frozen=True)
+class TrackingConfig:
+    match_distance: float
+    lost_seconds: float
+    switch_margin: float
+    switch_seconds: float
+    center_weight: float
+
+
+@dataclass(frozen=True)
 class WaveConfig:
     window_s: float
     min_reversals: int
@@ -115,6 +124,7 @@ class GesturesConfig:
 class VisionConfig:
     camera: CameraConfig
     pose: PoseConfig
+    tracking: TrackingConfig
     presence: PresenceConfig
     gestures: GesturesConfig
 
@@ -290,6 +300,7 @@ def load_vision(path: Path, root: Path) -> VisionConfig:
     d, w = _read_yaml(path), f"{path.name}:"
     c, cw = _sub(d, "camera", w)
     p, pw = _sub(d, "pose", w)
+    tr, trw = _sub(d, "tracking", w)
     pr, prw = _sub(d, "presence", w)
     g, gw = _sub(d, "gestures", w)
     wv, wvw = _sub(g, "wave", gw)
@@ -317,6 +328,13 @@ def load_vision(path: Path, root: Path) -> VisionConfig:
             model=root / _get(p, "model", str, pw),
             num_poses=_int(p, "num_poses", pw, lo=1),
             min_visibility=_num(p, "min_visibility", pw, 0, 1),
+        ),
+        tracking=TrackingConfig(
+            match_distance=_num(tr, "match_distance", trw, lo=0),
+            lost_seconds=_num(tr, "lost_seconds", trw, lo=0),
+            switch_margin=_num(tr, "switch_margin", trw, lo=1),
+            switch_seconds=_num(tr, "switch_seconds", trw, lo=0),
+            center_weight=_num(tr, "center_weight", trw, 0, 1),
         ),
         presence=PresenceConfig(
             arrive_seconds=_num(pr, "arrive_seconds", prw, lo=0),

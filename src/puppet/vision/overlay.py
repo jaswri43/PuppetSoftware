@@ -136,7 +136,8 @@ class Overlay:
     def _draw_status_panel(self, img: np.ndarray, d: OverlayData) -> None:
         lines: list[tuple[str, tuple]] = [
             (f"vision {d.vision_fps:4.1f} fps   loop {d.loop_fps:4.1f} fps", WHITE),
-            (f"guest: {d.presence_state.value.upper()}  {d.presence_time:5.1f}s", PRESENCE_COLORS[d.presence_state]),
+            (f"guest: {d.presence_state.value.upper()}  {d.presence_time:5.1f}s{_guest_tag(d.result)}",
+             PRESENCE_COLORS[d.presence_state]),
         ]
         if self.show_metrics:
             g = self.cfg.gestures
@@ -209,3 +210,7 @@ def _panel(img: np.ndarray, x: int, y: int, w: int, h: int) -> None:
 
 def _text(img: np.ndarray, s: str, x: int, y: int, color: tuple, scale: float = 0.5, thickness: int = 1) -> None:
     cv2.putText(img, s, (x, y), FONT, scale, color, thickness, cv2.LINE_AA)
+
+
+def _guest_tag(result: VisionResult | None) -> str:
+    return "" if result is None or result.guest_id is None else f"   #{result.guest_id}"

@@ -113,6 +113,7 @@ def run(cfg: Config, show_window: bool) -> None:
 
             mapper.tick(now)
             rig.tick()
+            backend.tick(now)  # serial: heartbeat PING if nothing was sent recently
             backend.read_lines()  # backends log what they receive (READY / ERR ...)
 
             if overlay is not None:
@@ -144,6 +145,13 @@ def run(cfg: Config, show_window: bool) -> None:
     finally:
         log.info("shutting down")
         worker.stop()
+        try:
+            rig.rest_all()
+            rig.fx("OFF")
+            rig.set_led("000000")
+            rig.tick()
+        except Exception:  # e.g. the USB cable was pulled; still close everything
+            log.exception("could not send servos to rest")
         backend.close()
         if overlay is not None:
             cv2.destroyAllWindows()

@@ -196,9 +196,15 @@ class Overlay:
         h = 30 + 18 * max(len(shown), 1)
         x0, y0 = self._w - 300, self._h - h - 8
         _panel(img, x0, y0, 292, h)
-        _text(img, "serial out", x0 + 8, y0 + 18, WHITE)
+        _text(img, "serial", x0 + 8, y0 + 18, WHITE)
         for i, line in enumerate(shown):
-            _text(img, line, x0 + 8, y0 + 38 + 18 * i, RED if line.startswith("!!") else GREEN, 0.45)
+            if line.startswith(("!!", "<- ERR")):
+                color = RED
+            elif line.startswith("<-"):
+                color = CYAN  # received from the Arduino
+            else:
+                color = GREEN
+            _text(img, line, x0 + 8, y0 + 38 + 18 * i, color, 0.45)
 
 
 def _panel(img: np.ndarray, x: int, y: int, w: int, h: int) -> None:

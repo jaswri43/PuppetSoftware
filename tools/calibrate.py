@@ -1,0 +1,134 @@
+"""Find each servo's rest / min / max with the arrow keys and save them to config/hardware.yaml.
+
+    python tools/calibrate.py [--port COM3]
+
+Keys: 1-4 pick a servo, Left/Right nudge 1 degree, Up/Down nudge 5 degrees,
+r / n / x save the current angle as rest / min / max, q quits.
+Nudging only clamps to 0-180, so you can find the real mechanical limits.
+Saving edits just that number in hardware.yaml; comments and layout are kept.
+All servos go to rest on start and on exit.
+"""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import os
+import sys
+from dataclasses import replace
+from pathlib import Path
+
+from _bench import Bench, port_arg
+
+from puppet.config import ConfigError, update_servo_value
+
+SMALL_STEP, LARGE_STEP = 1, 5
+SAVE_KEYS = {"r": "rest", "n": "min", "x": "max"}
+
+if os.name == "nt":
+    import msvcrt
+
+    def read_key() -> str:
+        """One keypress: 'left' / 'right' / 'up' / 'down', 'quit' for Ctrl+C, else the lowercase char."""
+        ch = msvcrt.getwch()
+        if ch in ("\x00", "\xe0"):  # arrow keys arrive as a prefix + code
+            return {"K": "left", "M": "right", "H": "up", "P": "down"}.get(msvcrt.getwch(), "")
+        return "quit" if ch == "\x03" else ch.lower()
+else:
+    import termios
+    import tty
+
+    def read_key() -> str:
+        """One keypress: 'left' / 'right' / 'up' / 'down', else the lowercase char."""
+        fd = sys.stdin.fileno()
+        old = termios.tcgetattr(fd)
+        try:
+            tty.setcbreak(fd)
+            ch = sys.stdin.read(1)
+            if ch == "\x1b":
+                return {"[D": "left", "[C": "right", "[A": "up", "[B": "down"}.get(sys.stdin.read(2), "")
+            return ch.lower()
+        finally:
+            termios.tcsetattr(fd, termios.TCSADRAIN, old)
+
+
+def draw(bench: Bench, selected: str, angles: dict[str, int], message: str) -> None:
+    lines = ["Servo calibration -> config/hardware.yaml", ""]
+    for i, (name, s) in enumerate(bench.servos.items(), 1):
+        mark = ">" if name == selected else " "
+        lines.append(f"{mark} {i}) {name:<5} angle {angles[name]:>3}    rest {s.rest:>3}   min {s.min:>3}   max {s.max:>3}")
+    lines += [
+        "",
+        f"1-{len(angles)} pick servo   Left/Right +-{SMALL_STEP}   Up/Down +-{LARGE_STEP}",
+        "r save as rest   n save as min   x save as max   q quit",
+        "",
+        message,
+        "",
+        "From Arduino:",
+        *bench.received()[-3:],
+    ]
+    sys.stdout.write("\x1b[2J\x1b[H" + "\n".join(lines) + "\n")
+    sys.stdout.flush()
+
+
+def save(bench: Bench, path: Path, name: str, key: str, angle: int) -> str:
+    new = replace(bench.servos[name], **{key: angle})
+    if not new.min <= new.rest <= new.max:
+        return (f"NOT saved: {name} would be min {new.min} / rest {new.rest} / max {new.max}, "
+                "but the app needs min <= rest <= max")
+    try:
+        bench.servos[name] = update_servo_value(path, name, key, angle).servos[name]
+    except ConfigError as e:
+        return f"NOT saved: {e}"
+    return f"saved {name}.{key} = {angle}"
+
+
+def run(bench: Bench) -> None:
+    path = bench.cfg.root / "config" / "hardware.yaml"
+    names = list(bench.servos)
+    angles = {name: s.rest for name, s in bench.servos.items()}  # Bench sent everything to rest
+    selected = names[0]
+    message = "servos at rest"
+    steps = {"left": -SMALL_STEP, "right": SMALL_STEP, "down": -LARGE_STEP, "up": LARGE_STEP}
+    while True:
+        draw(bench, selected, angles, message)
+        key = read_key()
+        if key in ("q", "quit"):
+            return
+        if key.isdigit() and 1 <= int(key) <= len(names):
+            selected = names[int(key) - 1]
+            message = f"selected {selected}"
+        elif key in steps:
+            angles[selected] = min(180, max(0, angles[selected] + steps[key]))
+            bench.send_angle(selected, angles[selected])
+            message = ""
+        elif key in SAVE_KEYS:
+            message = save(bench, path, selected, SAVE_KEYS[key], angles[selected])
+
+
+def main() -> int:
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    port_arg(p)
+    args = p.parse_args()
+    logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
+    os.system("")  # turns on ANSI escape handling in Windows consoles
+    try:
+        bench = Bench(args.port)
+    except (ConfigError, RuntimeError, OSError) as e:  # OSError covers serial.SerialException
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    try:
+        run(bench)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        print("\nsending servos to rest")
+        bench.close()
+    print("\nRest angles for firmware/puppet_muscle/puppet_muscle.ino (re-upload after changing):")
+    for s in bench.servos.values():
+        print(f"const uint8_t {'REST_' + s.cmd:<9} = {s.rest};")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

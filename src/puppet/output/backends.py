@@ -32,6 +32,7 @@ class RigState:
         elif cmd.kind == "fx":
             self.last_fx = cmd.target if cmd.color is None else f"{cmd.target} {cmd.color}"
             self.last_fx_at = time.monotonic()
+        # "ping" changes nothing
 
 
 class Backend(Protocol):
@@ -40,6 +41,7 @@ class Backend(Protocol):
 
     def send(self, line: str) -> None: ...
     def read_lines(self) -> list[str]: ...
+    def tick(self, now: float) -> None: ...  # once per main-loop tick (heartbeat)
     def close(self) -> None: ...
 
 
@@ -70,9 +72,15 @@ class _LoggingBackend:
             self.recent_lines.append(f"!! {line.strip()}")
             return False
         self.state.apply(cmd)
-        self.recent_lines.append(line.strip())
-        log.info("-> %s", line.strip())
+        if cmd.kind == "ping":  # heartbeat; too frequent for the overlay or info log
+            log.debug("-> %s", line.strip())
+        else:
+            self.recent_lines.append(line.strip())
+            log.info("-> %s", line.strip())
         return True
+
+    def tick(self, now: float) -> None:
+        pass
 
     def close(self) -> None:
         log.removeHandler(self._handler)
@@ -109,24 +117,34 @@ def find_arduino_port() -> str | None:
 
 
 class SerialBackend(_LoggingBackend):
-    """Real hardware over USB serial.
+    """Real hardware over USB serial (firmware/puppet_muscle).
 
-    UNTESTED: written before the hardware arrived. Verify against the real
-    Arduino before trusting it.
+    Lines received from the Arduino are logged and shown in recent_lines with
+    a "<- " prefix; ERR replies are logged as errors.
     """
+
+    # The firmware eases servos to rest after 1.5 s without a valid line, and
+    # the rig only sends on change, so tick() sends PING when we've been quiet.
+    HEARTBEAT_S = 0.5
 
     def __init__(self, port: str, baud: int, ready_timeout_s: float, log_dir: Path, recent: int = 12):
         import serial
 
         super().__init__(log_dir, recent)
-        if port == "auto":
-            found = find_arduino_port()
-            if found is None:
-                raise RuntimeError("no Arduino-like serial port found; pass --port explicitly")
-            port = found
-        log.info("opening %s at %d baud", port, baud)
-        self._serial = serial.Serial(port, baud, timeout=0, write_timeout=0.5)
+        try:
+            if port == "auto":
+                found = find_arduino_port()
+                if found is None:
+                    raise RuntimeError("no Arduino-like serial port found; pass --port explicitly")
+                port = found
+            log.info("opening %s at %d baud", port, baud)
+            self._serial = serial.Serial(port, baud, timeout=0, write_timeout=0.5)
+        except Exception:
+            super().close()
+            raise
         self._buffer = b""
+        self._last_send = time.monotonic()
+        self._serial.reset_input_buffer()  # drop anything left over from before the reset
         self._wait_for_ready(ready_timeout_s)
 
     def _wait_for_ready(self, timeout_s: float) -> None:
@@ -142,6 +160,11 @@ class SerialBackend(_LoggingBackend):
     def send(self, line: str) -> None:
         if self._record(line):
             self._serial.write(line.encode("ascii"))
+            self._last_send = time.monotonic()
+
+    def tick(self, now: float) -> None:
+        if now - self._last_send >= self.HEARTBEAT_S:
+            self.send(protocol.ping())
 
     def read_lines(self) -> list[str]:
         waiting = self._serial.in_waiting
@@ -151,8 +174,12 @@ class SerialBackend(_LoggingBackend):
         out = [ln.decode("ascii", errors="replace").strip() for ln in lines]
         out = [ln for ln in out if ln]
         for ln in out:
+            if ln == protocol.PONG:
+                log.debug("<- %s", ln)
+                continue
+            self.recent_lines.append(f"<- {ln}")
             if ln.startswith(protocol.ERR_PREFIX):
-                log.error("<- %s", ln)
+                log.error("!!! ARDUINO REJECTED A LINE: <- %s", ln)
             else:
                 log.info("<- %s", ln)
         return out

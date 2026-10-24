@@ -2,7 +2,7 @@ import shutil
 
 import pytest
 
-from puppet.config import ConfigError, LedAction, load_config
+from puppet.config import ConfigError, LedAction, load_config, update_servo_value
 
 
 def copy_project(project_root, tmp_path):
@@ -38,3 +38,25 @@ def test_bad_config_fails_with_clear_message(project_root, tmp_path, file, old, 
     path.write_text(text.replace(old, new, 1), encoding="utf-8")
     with pytest.raises(ConfigError, match=message.replace("(", r"\(")):
         load_config(root)
+
+
+def test_update_servo_value_edits_one_number_and_keeps_comments(project_root, tmp_path):
+    root = copy_project(project_root, tmp_path)
+    path = root / "config" / "hardware.yaml"
+    before = path.read_bytes()
+    hw = update_servo_value(path, "larm", "max", 140)
+    assert hw.servos["larm"].max == 140
+    old_line, new_line = b"{cmd: LARM, rest: 20, min: 10, max: 150", b"{cmd: LARM, rest: 20, min: 10, max: 140"
+    assert path.read_bytes() == before.replace(old_line, new_line)
+    assert load_config(root).hardware.servos["larm"].max == 140
+
+
+def test_update_servo_value_rejects_invalid_result_and_leaves_file(project_root, tmp_path):
+    root = copy_project(project_root, tmp_path)
+    path = root / "config" / "hardware.yaml"
+    before = path.read_bytes()
+    with pytest.raises(ConfigError, match="need min <= rest <= max"):
+        update_servo_value(path, "head", "rest", 10)  # below min 60
+    with pytest.raises(ConfigError, match="no one-line"):
+        update_servo_value(path, "tail", "rest", 90)
+    assert path.read_bytes() == before

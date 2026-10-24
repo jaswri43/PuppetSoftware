@@ -4,9 +4,12 @@ Newline-terminated ASCII lines at 115200 baud:
 
     HEAD:<0-180>  LARM:<0-180>  RARM:<0-180>  JAW:<0-180>
     LED:<RRGGBB>
-    FX:FIZZLE | FX:RAINBOW | FX:FLASH <RRGGBB>
+    FX:FIZZLE | FX:RAINBOW | FX:FLASH <RRGGBB> | FX:OFF
+    PING   (Arduino replies PONG; also used as a heartbeat)
 
-The Arduino prints READY on boot and ERR <line> when it can't parse a line.
+The Arduino prints READY on boot, ERR <line> when it can't parse a line, and
+WATCHDOG when no valid line has arrived for 1.5 s (it then eases the servos
+to rest until commands resume). See firmware/puppet_muscle/puppet_muscle.ino.
 """
 
 from __future__ import annotations
@@ -16,9 +19,11 @@ from dataclasses import dataclass
 
 BAUD = 115200
 SERVO_CMDS = ("HEAD", "LARM", "RARM", "JAW")
-FX_NAMES = ("FIZZLE", "RAINBOW", "FLASH")
+FX_NAMES = ("FIZZLE", "RAINBOW", "FLASH", "OFF")
 FX_WITH_COLOR = ("FLASH",)
 
+PING = "PING"
+PONG = "PONG"
 READY = "READY"
 ERR_PREFIX = "ERR"
 
@@ -32,8 +37,8 @@ class ProtocolError(ValueError):
 
 @dataclass(frozen=True)
 class Command:
-    kind: str                # "servo" | "led" | "fx"
-    target: str              # servo cmd (HEAD...), "LED", or fx name
+    kind: str                # "servo" | "led" | "fx" | "ping"
+    target: str              # servo cmd (HEAD...), "LED", fx name, or "PING"
     angle: int | None = None
     color: str | None = None
 
@@ -70,11 +75,17 @@ def fx(name: str, color: str | None = None) -> str:
     return f"FX:{name}\n"
 
 
+def ping() -> str:
+    return f"{PING}\n"
+
+
 def parse(line: str) -> Command:
     """Parse and validate one line (trailing newline optional)."""
     body = line[:-1] if line.endswith("\n") else line
     if "\n" in body or "\r" in body:
         raise ProtocolError(f"{line!r}: embedded newline")
+    if body == PING:
+        return Command("ping", PING)
     head, sep, arg = body.partition(":")
     if not sep:
         raise ProtocolError(f"{line!r}: missing ':'")

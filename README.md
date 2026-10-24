@@ -36,7 +36,8 @@ python -m puppet                          # default webcam, mock backend, debug 
 python -m puppet --source 1               # another webcam
 python -m puppet --source clips/wave.mp4  # recorded clip (loops)
 python -m puppet --no-window              # headless; Ctrl+C to quit
-python -m puppet --backend serial --port COM3   # real Arduino (untested until hardware arrives)
+python -m puppet --backend serial              # real Arduino (see Hardware bring-up)
+python -m puppet --backend serial --port COM3   # ...on a specific port
 ```
 
 Video files loop and use their own timeline (frame index / fps), and every
@@ -64,7 +65,8 @@ Every command line is validated and logged to the console and
   too-close width.
 - **Top right:** the virtual rig. One bar per servo, with red ticks at min/max
   and a cyan tick at rest, plus the current LED color and the last FX.
-- **Bottom right:** the last 10 serial lines sent.
+- **Bottom right:** the last 10 serial lines: sent in green, received from the
+  Arduino (`<- ...`) in cyan, and `ERR` replies or invalid lines in red.
 
 ## Where every setting lives
 
@@ -131,7 +133,7 @@ leaves while someone else stays in view, that person takes over without a
 
 - `output/protocol.py` builds and validates the wire format
   (`HEAD|LARM|RARM|JAW:<0-180>`, `LED:<RRGGBB>`,
-  `FX:FIZZLE|RAINBOW|FLASH <RRGGBB>`; newline-terminated, 115200 baud).
+  `FX:FIZZLE|RAINBOW|FLASH <RRGGBB>|OFF`, `PING`; newline-terminated, 115200 baud).
 - `output/rig.py` maps a normalized position (0 = rest, 1 = full pull) to an
   angle: linear from `rest` toward `max` (or toward `min` with `invert: true`),
   clamped to `[min, max]`. It sends at most one line per servo per tick, and
@@ -140,8 +142,103 @@ leaves while someone else stays in view, that person takes over without a
 - `reactions.py` is the **temporary** milestone-1 event → action mapper. After
   a reaction's `hold_s`, the servos it moved return to rest. It will be
   replaced by the character state machine.
-- `SerialBackend` auto-detects the port, waits for `READY`, and logs any
-  `ERR <line>` replies. **It has not been tested against real hardware yet.**
+- `SerialBackend` auto-detects the port, waits for `READY`, and logs everything
+  the Arduino sends back (`ERR <line>` as an error). It sends `PING` whenever it
+  has been quiet for 0.5 s, so the firmware's 1.5 s watchdog only trips if the
+  app stops or the cable is pulled. On exit (including Ctrl+C) all servos go to
+  rest and the LEDs turn off before the port closes.
+
+## Hardware bring-up
+
+### Wiring
+
+| Part | Arduino Uno pin |
+|------|-----------------|
+| Head tilt servo (MG996R) signal | D3 |
+| Left arm servo signal | D5 |
+| Right arm servo signal | D9 |
+| Jaw servo signal | D10 |
+| WS2812B data (30 LEDs) | D6, through a 330 Ω resistor |
+
+- The Uno is powered by the laptop's USB cable.
+- The LED strip's 5V and GND come from the **servo supply**, not the Arduino.
+  Its ground is the same shared ground. At the 40% brightness cap, 30 LEDs on
+  full white draw roughly 0.7 A, so count that in the supply's budget.
+- The 330 Ω resistor goes in the data line, close to the strip's DIN end. The
+  strip has an arrow showing data direction; connect to the input end.
+- The servos get their **own 5 V supply** (MG996Rs can draw over 1 A each when
+  stalled). Servo red/brown go to that supply, not the Arduino.
+- **Connect the supply's ground to an Arduino GND pin.** Without a shared
+  ground the signal wires have no reference and the servos twitch or ignore commands.
+- **Never power servos from the Arduino's 5V pin.** It can't supply the
+  current, and the Uno will brown out and reset (or worse, so can the laptop port).
+- The firmware runs fine with no LED strip connected.
+
+### Upload the firmware
+
+The sketch is `firmware/puppet_muscle/puppet_muscle.ino`. It needs the **Servo**
+library and **FastLED 3.9.x**. FastLED 3.10 adds a Timer1 interrupt that
+clashes with Servo, so the sketch won't link with it.
+
+With arduino-cli:
+
+```bash
+arduino-cli core install arduino:avr
+arduino-cli lib install Servo FastLED@3.9.20
+arduino-cli board list                          # find the Uno's port
+arduino-cli compile --fqbn arduino:avr:uno firmware/puppet_muscle
+arduino-cli upload -p COM3 --fqbn arduino:avr:uno firmware/puppet_muscle
+```
+
+With the Arduino IDE: install **Servo** and **FastLED** (choose version 3.9.20
+in the version dropdown) from the Library Manager, open the sketch, select
+*Arduino Uno* and its port, and click Upload.
+
+To check it by hand, open a serial monitor at 115200 baud with "Newline" line
+endings. You should see `READY`. `PING` replies `PONG`, `HEAD:120` moves the
+head, and `HEAD:abc` replies `ERR HEAD:abc`. After 1.5 s without a valid line it
+prints `WATCHDOG`, eases every servo back to rest and dims the LEDs, and it
+recovers as soon as a valid line arrives.
+
+### Bench test and calibrate
+
+Close anything else using the port first (serial monitor, the app).
+
+```bash
+python tools/servo_test.py          # pick a servo; sweep it slowly or send single angles
+python tools/calibrate.py           # find rest / min / max and save them to config/hardware.yaml
+python tools/led_test.py            # solid colors, each FX, and the servo jitter test
+```
+
+All three accept `--port COM3`. All three send every servo to rest on start and on exit.
+
+`led_test.py` sets a solid color (RRGGBB or a color name from the character,
+e.g. `idle`) and runs `FIZZLE`, `RAINBOW`, `FLASH` and `OFF`. If red and green
+look swapped, the strip isn't GRB; change `GRB` in the sketch's
+`FastLED.addLeds` line. The **jitter test** holds one servo at an angle you
+pick, first with the LEDs still and then while `RAINBOW` redraws the strip at
+about 30 fps, which is the worst case. FastLED blocks interrupts while it
+writes the strip. If the servo twitches only during `RAINBOW`, that's the cause.
+The LEDs turn off on exit.
+
+In `calibrate.py`, `1`-`4` pick a servo, Left/Right nudge it 1°, Up/Down nudge
+5°, and `r` / `n` / `x` save the current angle as that servo's rest / min / max.
+Only that number changes in the file, so comments are kept. A save that would
+break `min <= rest <= max` is refused, because the app wouldn't load. Set rest
+first, then the limits. On exit it prints the `REST_*` lines for the
+sketch. Paste them into `puppet_muscle.ino` and re-upload, so the firmware's
+boot and watchdog rest positions match the YAML.
+
+### Run it on the rig
+
+```bash
+python -m puppet --backend serial               # first Arduino-like port
+python -m puppet --backend serial --port COM3
+```
+
+Or set `backend: serial` in `config/app.yaml`. Opening the port resets the Uno,
+so the app waits up to `serial.ready_timeout_s` for `READY` before starting.
+
 
 ## Tests
 
@@ -151,4 +248,5 @@ pytest
 
 The tests use synthetic poses with explicit timestamps and don't need a webcam.
 They cover presence, primary-guest tracking, all three gestures, rig mapping/clamping/send-on-change,
-the protocol, the reaction mapper, and config validation.
+the protocol, the reaction mapper, config validation and editing, and the serial
+backend (against a fake port).

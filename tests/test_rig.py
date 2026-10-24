@@ -97,3 +97,14 @@ def test_mock_backend_flags_invalid_lines(backend, caplog):
     assert sent(backend) == ["!! HEAD:999"]
     assert backend.state.angles["HEAD"] is None
     assert "INVALID" in caplog.text
+
+
+def test_rest_all_sends_every_rest_even_if_unchanged(servos, backend):
+    rig = make_rig(servos, backend)
+    rig.set("rarm", 1.0)
+    rig.tick()
+    backend.recent_lines.clear()
+    rig.rest_all()
+    assert sent(backend) == ["HEAD:90", "LARM:20", "RARM:20", "JAW:90"]
+    rig.tick()  # targets are back at rest, so nothing more to send
+    assert sent(backend) == ["HEAD:90", "LARM:20", "RARM:20", "JAW:90"]

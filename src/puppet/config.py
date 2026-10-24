@@ -6,6 +6,7 @@ naming the file and key path.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -406,6 +407,27 @@ def load_character(path: Path, channels: set[str]) -> CharacterConfig:
         reactions[event] = Reaction(tuple(actions), _num(rd, "hold_s", ew, lo=0))
 
     return CharacterConfig(name=_get(d, "name", str, w), colors=colors, reactions=reactions)
+
+
+def update_servo_value(path: Path, servo: str, key: str, value: int) -> HardwareConfig:
+    """Set servos.<servo>.<key> in hardware.yaml in place, keeping comments and layout.
+
+    Only handles the one-line `name: {cmd: HEAD, rest: 90, ...}` style the file
+    uses. The result is re-validated; on failure the file is left unchanged.
+    """
+    original = path.read_bytes().decode("utf-8")  # bytes: keep the file's line endings
+    m = re.search(rf"^([ \t]+{re.escape(servo)}:[ \t]*\{{)([^}}\n]*)\}}", original, re.M)
+    if m is None:
+        raise ConfigError(f"{path.name}: no one-line `{servo}: {{...}}` entry under servos to edit")
+    body, n = re.subn(rf"(\b{re.escape(key)}:[ \t]*)-?\d+", rf"\g<1>{value}", m.group(2))
+    if n != 1:
+        raise ConfigError(f"{path.name}: servos.{servo} has no numeric {key!r} to edit")
+    path.write_bytes((original[:m.start(2)] + body + original[m.end(2):]).encode("utf-8"))
+    try:
+        return load_hardware(path)
+    except ConfigError:
+        path.write_bytes(original.encode("utf-8"))
+        raise
 
 
 def default_root() -> Path:

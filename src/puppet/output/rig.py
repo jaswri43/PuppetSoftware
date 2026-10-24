@@ -49,6 +49,13 @@ class Rig:
         angle = math.floor(s.rest + pos * (end - s.rest) + 0.5)
         return min(s.max, max(s.min, angle))
 
+    def rest_all(self) -> None:
+        """Send every servo to rest right now, whatever was sent before (startup/shutdown)."""
+        for ch, s in self.servos.items():
+            self._targets[ch] = 0.0
+            self.backend.send(protocol.servo(s.cmd, s.rest))
+            self._sent[ch] = s.rest
+
     def tick(self) -> None:
         for ch, s in self.servos.items():
             angle = self._next_angle(ch)

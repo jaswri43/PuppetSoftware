@@ -3,8 +3,8 @@
 Laptop "brain" for a marionette-style animatronic in a ride queue. A webcam
 watches guests; MediaPipe pose detection drives presence tracking and gesture
 classification; events turn into simple text commands sent over USB serial to
-an Arduino that pulls four strings (head, left arm, right arm, jaw) and runs a
-WS2812B LED strip.
+an Arduino that pulls three strings (head, left arm, right arm), opens and
+closes the jaw with a micro servo in the head, and runs a 60-LED WS2812B strip.
 
 **Milestone 1** runs entirely on the laptop: webcam → pose → presence +
 gestures → events → temporary reaction mapper → rig → **mock** serial backend,
@@ -154,16 +154,26 @@ leaves while someone else stays in view, that person takes over without a
 
 | Part | Arduino Uno pin |
 |------|-----------------|
-| Head tilt servo (MG996R) signal | D3 |
-| Left arm servo signal | D5 |
-| Right arm servo signal | D9 |
-| Jaw servo signal | D10 |
-| WS2812B data (30 LEDs) | D6, through a 330 Ω resistor |
+| Head tilt servo (MG996R, string spool) signal | D3 |
+| Left arm servo (MG996R, string spool) signal | D5 |
+| Right arm servo (MG996R, string spool) signal | D9 |
+| Jaw servo (SG90-class micro servo, direct drive) signal | D10 |
+| WS2812B data (60 LEDs) | D6, through a 330 Ω resistor |
+
+- Three MG996Rs pull strings on spools (the head spool is 1 in diameter; the
+  arm spool size isn't decided yet). The fourth MG996R is a spare and isn't
+  connected.
+- The jaw is an SG90-class micro servo inside the puppet's head that drives the
+  jaw directly, with no spool or string. It's still controlled with
+  `JAW:<angle>`. Its rest angle is **closed**, and its range is small and set by
+  the head's geometry, so the shipped values are placeholders until calibrated.
+  If it's mounted so that opening is a lower angle, set `invert: true` and make
+  `rest` the `max` in `config/hardware.yaml`.
 
 - The Uno is powered by the laptop's USB cable.
 - The LED strip's 5V and GND come from the **servo supply**, not the Arduino.
-  Its ground is the same shared ground. At the 40% brightness cap, 30 LEDs on
-  full white draw roughly 0.7 A, so count that in the supply's budget.
+  Its ground is the same shared ground. At the 40% brightness cap, 60 LEDs on
+  full white draw roughly 1.4 A, so count that in the supply's budget.
 - The 330 Ω resistor goes in the data line, close to the strip's DIN end. The
   strip has an arrow showing data direction; connect to the input end.
 - The servos get their **own 5 V supply** (MG996Rs can draw over 1 A each when
@@ -222,7 +232,7 @@ writes the strip. If the servo twitches only during `RAINBOW`, that's the cause.
 The LEDs turn off on exit.
 
 In `calibrate.py`, `1`-`4` pick a servo, Left/Right nudge it 1°, Up/Down nudge
-5°, and `r` / `n` / `x` save the current angle as that servo's rest / min / max.
+5° (2° for the jaw, so it isn't driven hard into the head's stops), and `r` / `n` / `x` save the current angle as that servo's rest / min / max.
 Only that number changes in the file, so comments are kept. A save that would
 break `min <= rest <= max` is refused, because the app wouldn't load. Set rest
 first, then the limits. On exit it prints the `REST_*` lines for the

@@ -13,9 +13,15 @@ def copy_project(project_root, tmp_path):
 
 def test_shipped_config_loads(project_root):
     cfg = load_config(project_root)
-    assert cfg.vision.gestures.wave.min_reversals == 2
+    assert cfg.vision.gestures.wave.min_reversals == 3
     assert set(cfg.hardware.servos) == {"head", "larm", "rarm", "jaw"}
     assert cfg.character.reactions["guest_left"].actions == (LedAction(cfg.character.colors["idle"]),)
+
+
+def test_shipped_jaw_rests_closed(project_root):
+    # The jaw opens away from rest, so rest is its closed end of the range.
+    jaw = load_config(project_root).hardware.servos["jaw"]
+    assert jaw.rest == (jaw.max if jaw.invert else jaw.min)
 
 
 @pytest.mark.parametrize(

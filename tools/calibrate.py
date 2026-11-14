@@ -2,8 +2,9 @@
 
     python tools/calibrate.py [--port COM3]
 
-Keys: 1-4 pick a servo, Left/Right nudge 1 degree, Up/Down nudge 5 degrees,
-r / n / x save the current angle as rest / min / max, q quits.
+Keys: 1-4 pick a servo, Left/Right nudge 1 degree, Up/Down nudge 5 degrees
+(2 for the jaw, a direct-drive micro servo with a small range and hard stops
+inside the head), r / n / x save the current angle as rest / min / max, q quits.
 Nudging only clamps to 0-180, so you can find the real mechanical limits.
 Saving edits just that number in hardware.yaml; comments and layout are kept.
 All servos go to rest on start and on exit.
@@ -23,6 +24,8 @@ from _bench import Bench, port_arg
 from puppet.config import ConfigError, update_servo_value
 
 SMALL_STEP, LARGE_STEP = 1, 5
+# Smaller steps so the jaw isn't driven hard into the head's mechanical stops.
+STEPS_BY_CHANNEL = {"jaw": (1, 2)}
 SAVE_KEYS = {"r": "rest", "n": "min", "x": "max"}
 
 if os.name == "nt":
@@ -52,14 +55,19 @@ else:
             termios.tcsetattr(fd, termios.TCSADRAIN, old)
 
 
+def steps_for(channel: str) -> tuple[int, int]:
+    return STEPS_BY_CHANNEL.get(channel, (SMALL_STEP, LARGE_STEP))
+
+
 def draw(bench: Bench, selected: str, angles: dict[str, int], message: str) -> None:
+    small, large = steps_for(selected)
     lines = ["Servo calibration -> config/hardware.yaml", ""]
     for i, (name, s) in enumerate(bench.servos.items(), 1):
         mark = ">" if name == selected else " "
         lines.append(f"{mark} {i}) {name:<5} angle {angles[name]:>3}    rest {s.rest:>3}   min {s.min:>3}   max {s.max:>3}")
     lines += [
         "",
-        f"1-{len(angles)} pick servo   Left/Right +-{SMALL_STEP}   Up/Down +-{LARGE_STEP}",
+        f"1-{len(angles)} pick servo   Left/Right +-{small}   Up/Down +-{large}",
         "r save as rest   n save as min   x save as max   q quit",
         "",
         message,
@@ -89,7 +97,6 @@ def run(bench: Bench) -> None:
     angles = {name: s.rest for name, s in bench.servos.items()}  # Bench sent everything to rest
     selected = names[0]
     message = "servos at rest"
-    steps = {"left": -SMALL_STEP, "right": SMALL_STEP, "down": -LARGE_STEP, "up": LARGE_STEP}
     while True:
         draw(bench, selected, angles, message)
         key = read_key()
@@ -98,8 +105,10 @@ def run(bench: Bench) -> None:
         if key.isdigit() and 1 <= int(key) <= len(names):
             selected = names[int(key) - 1]
             message = f"selected {selected}"
-        elif key in steps:
-            angles[selected] = min(180, max(0, angles[selected] + steps[key]))
+        elif key in ("left", "right", "down", "up"):
+            small, large = steps_for(selected)
+            step = {"left": -small, "right": small, "down": -large, "up": large}[key]
+            angles[selected] = min(180, max(0, angles[selected] + step))
             bench.send_angle(selected, angles[selected])
             message = ""
         elif key in SAVE_KEYS:

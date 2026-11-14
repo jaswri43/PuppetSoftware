@@ -1,5 +1,6 @@
 import pytest
 
+from puppet.config import ServoConfig
 from puppet.output.backends import MockBackend
 from puppet.output.rig import Rig
 
@@ -32,6 +33,17 @@ def test_mapping_and_clamping(servos, backend):
     assert rig.angle_for("head", -1.0) == 90    # clamped to rest
     assert rig.angle_for("jaw", 1.0) == 80      # inverted: toward min
     assert rig.angle_for("jaw", 0.5) == 85
+
+
+def test_inverted_range_with_rest_at_max(backend):
+    # A jaw mounted so "open" is a lower angle than "closed" (rest).
+    servos = {"jaw": ServoConfig("JAW", rest=105, min=90, max=105, invert=True)}
+    rig = Rig(servos, backend, 2)
+    assert rig.angle_for("jaw", 0.0) == 105
+    assert rig.angle_for("jaw", 0.4) == 99
+    assert rig.angle_for("jaw", 1.0) == 90
+    assert rig.angle_for("jaw", 2.0) == 90     # clamped to min
+    assert rig.angle_for("jaw", -1.0) == 105   # clamped to rest
 
 
 def test_startup_tick_sends_rest_for_every_channel(servos, backend):

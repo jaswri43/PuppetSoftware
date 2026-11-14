@@ -1,7 +1,12 @@
 // puppet_muscle: the Arduino Uno side of PuppetSoftware.
 //
 // Reads newline-terminated text commands at 115200 baud and drives four
-// servos plus a WS2812B strip. See src/puppet/output/protocol.py.
+// servos plus a 60-LED WS2812B strip. See src/puppet/output/protocol.py.
+//
+// HEAD, LARM and RARM are MG996Rs pulling strings on spools. JAW is an
+// SG90-class micro servo inside the head that drives the jaw directly (no
+// spool); its rest angle is "closed". A fourth MG996R is a spare and isn't
+// connected.
 //
 //   HEAD:<0-180>  LARM:<0-180>  RARM:<0-180>  JAW:<0-180>
 //   LED:<RRGGBB>
@@ -16,20 +21,22 @@
 #include <FastLED.h>
 
 // ---------------------------------------------------------------- pins
-const uint8_t PIN_HEAD = 3;
-const uint8_t PIN_LARM = 5;
-const uint8_t PIN_RARM = 9;
-const uint8_t PIN_JAW  = 10;
+const uint8_t PIN_HEAD = 3;   // MG996R, head-tilt spool
+const uint8_t PIN_LARM = 5;   // MG996R, left-arm spool
+const uint8_t PIN_RARM = 9;   // MG996R, right-arm spool
+const uint8_t PIN_JAW  = 10;  // SG90 micro servo, direct drive
 const uint8_t PIN_LEDS = 6;
-const uint8_t NUM_LEDS = 30;
+const uint8_t NUM_LEDS = 60;
 
 // ---------------------------------------------------------------- rest angles
 // Keep in sync with servos.<name>.rest in config/hardware.yaml
-// (tools/calibrate.py prints these lines for you).
+// (tools/calibrate.py prints these lines for you). REST_JAW must be the
+// jaw's closed angle: the jaw starts closed on boot and the watchdog eases it
+// back to closed.
 const uint8_t REST_HEAD = 90;
 const uint8_t REST_LARM = 20;
 const uint8_t REST_RARM = 20;
-const uint8_t REST_JAW  = 90;
+const uint8_t REST_JAW  = 90;  // closed
 
 // ---------------------------------------------------------------- timing / limits
 const unsigned long WATCHDOG_MS  = 1500; // no valid line for this long -> ease to rest
@@ -38,6 +45,7 @@ const unsigned long FRAME_MS     = 33;   // LED frame interval (~30 fps)
 const unsigned long FLASH_MS     = 120;  // FX:FLASH on/off half-period
 const uint8_t       FLASH_COUNT  = 3;
 const unsigned long FIZZLE_MS    = 1500;
+const uint8_t       FIZZLE_SPARKS = NUM_LEDS / 10;  // new sparks per frame
 const uint8_t BRIGHTNESS     = 102;      // ~40% of 255
 const uint8_t DIM_BRIGHTNESS = 25;       // while the watchdog is tripped
 const uint8_t LINE_MAX       = 32;       // longest accepted command line
@@ -185,8 +193,9 @@ void updateWatchdog(unsigned long now) {
 }
 
 // Render one LED frame at most every FRAME_MS, and only push it to the strip
-// if it differs from what's shown: FastLED.show() blocks interrupts (~1 ms for
-// 30 LEDs), which makes the servos twitch if it runs constantly.
+// if it differs from what's shown: FastLED.show() blocks interrupts (~30 us
+// per LED, so ~1.8 ms for 60 LEDs), which makes the servos twitch if it runs
+// constantly. This function is the only caller of show() after setup.
 void updateLeds(unsigned long now) {
   if (now - lastFrame < FRAME_MS) return;
   lastFrame = now;
@@ -210,7 +219,7 @@ void updateLeds(unsigned long now) {
         fadeToBlackBy(leds, NUM_LEDS, 60);
         CRGB spark = baseColor;
         if (!spark) spark = CRGB::White;
-        for (uint8_t k = 0; k < 3; k++) leds[random8(NUM_LEDS)] = spark;
+        for (uint8_t k = 0; k < FIZZLE_SPARKS; k++) leds[random8(NUM_LEDS)] = spark;
       }
       break;
     case FX_RAINBOW:

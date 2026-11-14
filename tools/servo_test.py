@@ -17,6 +17,10 @@ from _bench import Bench, port_arg
 
 from puppet.config import ConfigError
 
+# Default sweep speed, degrees per second. The jaw is a direct-drive micro
+# servo with hard stops inside the head, so it defaults to a gentler sweep.
+DEFAULT_SPEED = 30
+SPEED_BY_CHANNEL = {"jaw": 10}
 
 def ask_int(prompt: str, default: int, lo: int = 0, hi: int = 180) -> int:
     while True:
@@ -43,7 +47,7 @@ def sweep(bench: Bench, channel: str) -> None:
     s = bench.servos[channel]
     a = ask_int("from angle", s.min)
     b = ask_int("to angle", s.max)
-    speed = ask_int("speed, degrees per second", 30, lo=1, hi=360)
+    speed = ask_int("speed, degrees per second", SPEED_BY_CHANNEL.get(channel, DEFAULT_SPEED), lo=1, hi=360)
     warn_limits(bench, channel, a, b)
     step = 1 if b >= a else -1
     path = list(range(a, b, step)) + list(range(b, a, -step)) or [a]

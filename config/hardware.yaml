@@ -7,14 +7,27 @@ output:
   rate_hz: 40           # main loop rate: logic, servo output and the debug window
   min_change_deg: 2     # skip servo updates smaller than this (returning to rest always sends)
 
-# Logical channel -> servo. Normalized position 0.0 = rest, 1.0 = fully pulled.
+# Logical channel -> servo. Normalized position 0.0 = rest, 1.0 = full travel
+# (string fully pulled for head/arms, jaw fully open).
 # pos maps linearly from rest toward max (or toward min when invert: true),
 # then clamps to [min, max]. Angles are integer degrees, 0-180.
 #
-# CALIBRATE ME: these are placeholders until the rig is built. Find each servo's
-# rest angle with the strings slack-but-not-loose, then the safe travel limits.
+# head, larm, rarm: MG996Rs pulling strings on spools (D3, D5, D9). A fourth
+# MG996R is a spare and isn't connected. Working range is about 10-170,
+# calibrated per servo.
+#
+# jaw: SG90-class micro servo inside the head, driving the jaw directly (no
+# spool, no string), on D10. rest is the CLOSED position. If it's mounted so
+# that opening is a lower angle, set invert: true and make rest the max.
+#
+# CALIBRATE ME: these are placeholders until the rig is built. Find each
+# MG996R's rest angle with the string slack-but-not-loose, then the safe travel
+# limits. Keep REST_* in firmware/puppet_muscle/puppet_muscle.ino in sync.
 servos:
   head: {cmd: HEAD, rest: 90, min: 60, max: 130, invert: false}
   larm: {cmd: LARM, rest: 20, min: 10, max: 150, invert: false}
   rarm: {cmd: RARM, rest: 20, min: 10, max: 150, invert: false}
-  jaw:  {cmd: JAW,  rest: 90, min: 80, max: 120, invert: false}
+  # CALIBRATE ME (jaw): conservative placeholder, closed at 90 and opening only
+  # 15 degrees. The real range is small and set by the head's geometry; find it
+  # with tools/calibrate.py before running reactions that move the jaw.
+  jaw:  {cmd: JAW,  rest: 90, min: 90, max: 105, invert: false}

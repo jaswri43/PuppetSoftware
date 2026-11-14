@@ -6,6 +6,8 @@ serial:
 output:
   rate_hz: 40           # main loop rate: logic, servo output and the debug window
   min_change_deg: 2     # skip servo updates smaller than this (returning to rest always sends)
+  resend_s: 2.0         # re-send every servo angle and the LED color this often, in case the
+                        # Arduino discarded a line (it does while the LED strip updates)
 
 # Logical channel -> servo. Normalized position 0.0 = rest, 1.0 = full travel
 # (string fully pulled for head/arms, jaw fully open).

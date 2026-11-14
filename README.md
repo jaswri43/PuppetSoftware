@@ -74,7 +74,7 @@ Every command line is validated and logged to the console and
 |------|------|-----|
 | Theme (character), backend, log dir | `config/app.yaml` | `theme`, `backend`, `log_dir`, `recent_lines` |
 | Serial port / baud / READY wait | `config/hardware.yaml` | `serial.*` |
-| Loop rate, servo deadband | `config/hardware.yaml` | `output.rate_hz`, `output.min_change_deg` |
+| Loop rate, servo deadband, periodic re-send | `config/hardware.yaml` | `output.rate_hz`, `output.min_change_deg`, `output.resend_s` |
 | Servo rest / min / max / direction | `config/hardware.yaml` | `servos.<channel>.*` (**calibrate me**) |
 | Camera index or file, resolution, mirror | `config/vision.yaml` | `camera.*` |
 | Model file (full / lite), people tracked, visibility cutoff | `config/vision.yaml` | `pose.*` |
@@ -138,7 +138,9 @@ leaves while someone else stays in view, that person takes over without a
   angle: linear from `rest` toward `max` (or toward `min` with `invert: true`),
   clamped to `[min, max]`. It sends at most one line per servo per tick, and
   only when the angle moves at least `min_change_deg`. Returning exactly to
-  rest always sends. All servos are sent to rest on startup.
+  rest always sends. All servos are sent to rest on startup. Every
+  `resend_s` it sends every servo angle and the LED color again, which
+  repairs any line the firmware discarded (see *LEDs and servo jitter*).
 - `reactions.py` is the **temporary** milestone-1 event → action mapper. After
   a reaction's `hold_s`, the servos it moved return to rest. It will be
   replaced by the character state machine.
@@ -227,9 +229,31 @@ e.g. `idle`) and runs `FIZZLE`, `RAINBOW`, `FLASH` and `OFF`. If red and green
 look swapped, the strip isn't GRB; change `GRB` in the sketch's
 `FastLED.addLeds` line. The **jitter test** holds one servo at an angle you
 pick, first with the LEDs still and then while `RAINBOW` redraws the strip at
-about 30 fps, which is the worst case. FastLED blocks interrupts while it
-writes the strip. If the servo twitches only during `RAINBOW`, that's the cause.
-The LEDs turn off on exit.
+about 30 fps, which is the worst case. The LEDs turn off on exit.
+
+### LEDs and servo jitter
+
+There's no servo driver board (PCA9685), so the Uno's Servo library times
+the servo pulses with interrupts. FastLED turns interrupts off while it writes
+the strip (about 1.8 ms for 60 LEDs). The firmware works around the two
+problems that causes:
+
+- **Stretched servo pulses (twitching).** The Servo library pulses the four
+  servos one after another in the first ~10 ms of every 20 ms frame. The
+  firmware only updates the strip in the quiet part after that, so an update
+  can't overlap a pulse. LED updates may run up to 20 ms late, which isn't
+  visible.
+- **Lost serial bytes.** Bytes that arrive during an update can be lost, and a
+  line with bytes missing can still look valid (`HEAD:120` + `LARM:45` could
+  arrive as `HEAD:15`). If anything arrived during an update, the firmware
+  discards the line that spans the gap and replies `ERR <line>`, so a few
+  `ARDUINO REJECTED A LINE` errors in the log while effects run are expected.
+  The app re-sends every servo angle and the LED color every `resend_s`, so a
+  discarded line is corrected within a couple of seconds, or on the servo's
+  next move. A discarded `FX:` line is not repeated.
+
+If a servo still twitches during the jitter test, the cause is probably
+power or grounding, not the LEDs. Check the shared ground and the supply.
 
 In `calibrate.py`, `1`-`4` pick a servo, Left/Right nudge it 1°, Up/Down nudge
 5° (2° for the jaw, so it isn't driven hard into the head's stops), and `r` / `n` / `x` save the current angle as that servo's rest / min / max.

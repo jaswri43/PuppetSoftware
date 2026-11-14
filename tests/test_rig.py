@@ -99,6 +99,28 @@ def test_led_dedup_and_fx(servos, backend):
     assert backend.state.last_fx == "FLASH E0584A"
 
 
+def test_resend_all_repeats_current_angles_and_led(servos, backend):
+    rig = make_rig(servos, backend)
+    rig.set("head", 0.5)
+    rig.set_led("7D4CC9")
+    rig.fx("FLASH", "E0584A")
+    rig.tick()
+    backend.recent_lines.clear()
+
+    rig.resend_all()
+    rig.tick()
+    assert sent(backend) == ["HEAD:110", "LARM:20", "RARM:20", "JAW:90", "LED:7D4CC9"]  # FX is one-shot
+    rig.tick()  # back to sending only on change
+    assert len(sent(backend)) == 5
+
+
+def test_resend_all_before_any_led_sends_no_led(servos, backend):
+    rig = make_rig(servos, backend)
+    rig.resend_all()
+    rig.tick()
+    assert sent(backend) == ["HEAD:90", "LARM:20", "RARM:20", "JAW:90"]
+
+
 def test_unknown_channel(servos, backend):
     with pytest.raises(KeyError):
         Rig(servos, backend, 2).set("tail", 0.5)

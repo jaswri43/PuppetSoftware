@@ -56,6 +56,17 @@ class Rig:
             self.backend.send(protocol.servo(s.cmd, s.rest))
             self._sent[ch] = s.rest
 
+    def resend_all(self) -> None:
+        """Send every servo's angle and the LED color again on the next tick.
+
+        The firmware discards a line that may have lost bytes while the LED
+        strip was updating, and tick() only sends on change, so without this a
+        dropped line would leave that servo or color wrong until it next changes.
+        """
+        self._sent = dict.fromkeys(self.servos, None)
+        if self._led is not None:
+            self._aux.append(protocol.led(self._led))
+
     def tick(self) -> None:
         for ch, s in self.servos.items():
             angle = self._next_angle(ch)

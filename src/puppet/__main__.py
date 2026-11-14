@@ -82,6 +82,7 @@ def run(cfg: Config, show_window: bool) -> None:
 
     period = 1.0 / cfg.hardware.output.rate_hz
     next_tick = time.monotonic()
+    next_resend = next_tick + cfg.hardware.output.resend_s
     last_tick = None
     loop_fps = 0.0
     vision_t = 0.0  # timestamp of the newest vision result, for presence time-in-state
@@ -112,6 +113,9 @@ def run(cfg: Config, show_window: bool) -> None:
                     mapper.handle(event, now)
 
             mapper.tick(now)
+            if now >= next_resend:
+                rig.resend_all()  # repairs any line the Arduino discarded
+                next_resend = now + cfg.hardware.output.resend_s
             rig.tick()
             backend.tick(now)  # serial: heartbeat PING if nothing was sent recently
             backend.read_lines()  # backends log what they receive (READY / ERR ...)

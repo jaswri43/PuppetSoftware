@@ -42,6 +42,7 @@ class SerialConfig:
 class OutputConfig:
     rate_hz: float
     min_change_deg: int
+    resend_s: float
 
 
 @dataclass(frozen=True)
@@ -292,6 +293,7 @@ def load_hardware(path: Path) -> HardwareConfig:
         output=OutputConfig(
             rate_hz=_num(o, "rate_hz", ow, lo=1, hi=1000),
             min_change_deg=_int(o, "min_change_deg", ow, lo=0, hi=180),
+            resend_s=_num(o, "resend_s", ow, lo=0.1),
         ),
         servos=servos,
     )

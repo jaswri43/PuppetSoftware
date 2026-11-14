@@ -13,9 +13,9 @@
 //   FX:FIZZLE | FX:RAINBOW | FX:FLASH <RRGGBB> | FX:OFF
 //   PING                     -> PONG
 //
-// Prints READY after setup, ERR <line> for anything it can't parse, and
-// WATCHDOG when commands stop arriving. The loop never blocks: no delay(),
-// no String.
+// Prints READY after setup, ERR <line> for anything it can't parse (or that
+// may have lost bytes, see flushLeds), and WATCHDOG when commands stop
+// arriving. The loop never blocks: no delay(), no String.
 
 #include <Servo.h>
 #include <FastLED.h>
@@ -27,6 +27,7 @@ const uint8_t PIN_RARM = 9;   // MG996R, right-arm spool
 const uint8_t PIN_JAW  = 10;  // SG90 micro servo, direct drive
 const uint8_t PIN_LEDS = 6;
 const uint8_t NUM_LEDS = 60;
+const uint8_t NUM_SERVOS = 4;
 
 // ---------------------------------------------------------------- rest angles
 // Keep in sync with servos.<name>.rest in config/hardware.yaml
@@ -50,8 +51,21 @@ const uint8_t BRIGHTNESS     = 102;      // ~40% of 255
 const uint8_t DIM_BRIGHTNESS = 25;       // while the watchdog is tripped
 const uint8_t LINE_MAX       = 32;       // longest accepted command line
 
+// ---------------------------------------------------------------- LED / servo timing
+// FastLED.show() turns interrupts off for ~30 us per LED. That can stretch a
+// servo pulse (a twitch) and drop serial bytes. The Servo library (AVR,
+// Timer1, prescaler 8) restarts TCNT1 at 0 at the start of each 20 ms frame
+// and then pulses the servos one after another, at most 2400 us each, so
+// after SERVO_PULSES_END_US nothing is pulsing until the next frame. show()
+// only runs in that gap.
+const uint16_t SERVO_FRAME_US      = 20000;                   // Servo's REFRESH_INTERVAL
+const uint16_t SERVO_PULSES_END_US = NUM_SERVOS * 2400 + 400; // last pulse has ended by now
+const uint16_t SHOW_US             = NUM_LEDS * 30 + 300;     // show() plus margin
+const uint8_t  TIMER1_TICKS_PER_US = F_CPU / 8000000UL;
+static_assert(SERVO_PULSES_END_US + SHOW_US <= SERVO_FRAME_US,
+              "LED strip too long to update between servo frames");
+
 // ---------------------------------------------------------------- servos
-const uint8_t NUM_SERVOS = 4;
 const char* const SERVO_NAMES[NUM_SERVOS] = {"HEAD", "LARM", "RARM", "JAW"};
 const uint8_t SERVO_PINS[NUM_SERVOS] = {PIN_HEAD, PIN_LARM, PIN_RARM, PIN_JAW};
 const uint8_t SERVO_REST[NUM_SERVOS] = {REST_HEAD, REST_LARM, REST_RARM, REST_JAW};
@@ -62,7 +76,9 @@ uint8_t angles[NUM_SERVOS];  // last angle written to each servo
 enum Effect : uint8_t { FX_NONE, FX_FLASH, FX_FIZZLE, FX_RAINBOW };
 CRGB leds[NUM_LEDS];         // frame being rendered
 CRGB shown[NUM_LEDS];        // frame last sent to the strip
+uint8_t frameBrightness = 0; // brightness for the rendered frame
 uint8_t shownBrightness = 0;
+bool ledsDirty = false;      // rendered frame differs from the strip; waiting for a servo gap
 CRGB baseColor = CRGB::Black;
 CRGB flashColor = CRGB::Black;
 Effect effect = FX_NONE;
@@ -73,6 +89,9 @@ unsigned long lastFrame = 0;
 char line[LINE_MAX + 1];
 uint8_t lineLen = 0;
 bool lineTooLong = false;
+bool lineDamaged = false;    // bytes of this line may have been lost during show()
+bool rxGapPending = false;   // show() ran while bytes were arriving...
+int rxGapAt = 0;             // ...and the gap comes after this many more buffered bytes
 unsigned long lastValidMs = 0;
 unsigned long lastEaseMs = 0;
 bool watchdogTripped = true;  // nothing has talked to us yet; servos are at rest anyway
@@ -156,6 +175,16 @@ bool handleLine(const char* s) {
 // Read whatever has arrived, one char at a time, and handle complete lines.
 void readSerial() {
   while (Serial.available() > 0) {
+    if (rxGapPending) {
+      // The next byte is the first one after a possible gap: whatever line it
+      // belongs to may be missing bytes (even its newline), so don't trust it.
+      if (rxGapAt == 0) {
+        lineDamaged = true;
+        rxGapPending = false;
+      } else {
+        rxGapAt--;
+      }
+    }
     char c = Serial.read();
     if (c == '\r') continue;  // tolerate CRLF from the Serial Monitor
     if (c != '\n') {
@@ -165,7 +194,7 @@ void readSerial() {
     }
     line[lineLen] = '\0';
     if (lineLen > 0) {
-      if (!lineTooLong && handleLine(line)) {
+      if (!lineTooLong && !lineDamaged && handleLine(line)) {
         lastValidMs = millis();
         watchdogTripped = false;
       } else {
@@ -175,6 +204,7 @@ void readSerial() {
     }
     lineLen = 0;
     lineTooLong = false;
+    lineDamaged = false;
   }
 }
 
@@ -192,10 +222,9 @@ void updateWatchdog(unsigned long now) {
   }
 }
 
-// Render one LED frame at most every FRAME_MS, and only push it to the strip
-// if it differs from what's shown: FastLED.show() blocks interrupts (~30 us
-// per LED, so ~1.8 ms for 60 LEDs), which makes the servos twitch if it runs
-// constantly. This function is the only caller of show() after setup.
+// Render one LED frame at most every FRAME_MS and mark it for flushLeds() if
+// it differs from what's shown. FastLED.show() blocks interrupts (~1.8 ms for
+// 60 LEDs), so it should run as rarely as possible.
 void updateLeds(unsigned long now) {
   if (now - lastFrame < FRAME_MS) return;
   lastFrame = now;
@@ -229,16 +258,49 @@ void updateLeds(unsigned long now) {
       fill_solid(leds, NUM_LEDS, baseColor);
   }
 
-  uint8_t brightness = watchdogTripped ? DIM_BRIGHTNESS : BRIGHTNESS;
-  if (brightness != shownBrightness || memcmp(leds, shown, sizeof(leds)) != 0) {
-    memcpy(shown, leds, sizeof(leds));
-    shownBrightness = brightness;
-    FastLED.setBrightness(brightness);
-    FastLED.show();
+  frameBrightness = watchdogTripped ? DIM_BRIGHTNESS : BRIGHTNESS;
+  ledsDirty = frameBrightness != shownBrightness || memcmp(leds, shown, sizeof(leds)) != 0;
+}
+
+// True when no servo pulse is running and none starts for at least SHOW_US.
+bool inServoGap() {
+  noInterrupts();  // 16-bit timer reads aren't atomic
+  uint16_t ticks = TCNT1;
+  interrupts();
+  uint16_t us = ticks / TIMER1_TICKS_PER_US;
+  return us >= SERVO_PULSES_END_US && us + SHOW_US <= SERVO_FRAME_US;
+}
+
+// Push a pending frame to the strip, but only between servo pulses, so
+// show() can't stretch one (waits at most one 20 ms servo frame). This is
+// the only caller of show() after setup.
+//
+// Serial bytes that arrive during show() can be lost, and a line with bytes
+// missing can still parse ("HEAD:120\nLARM:45" -> "HEAD:15"). If anything
+// arrived, readSerial() discards the line spanning the gap with ERR; the
+// laptop re-sends servo angles and the LED color periodically.
+void flushLeds() {
+  if (!ledsDirty || !inServoGap()) return;
+  ledsDirty = false;
+  memcpy(shown, leds, sizeof(leds));
+  shownBrightness = frameBrightness;
+  FastLED.setBrightness(frameBrightness);
+  int before = Serial.available();
+  FastLED.show();
+  if (Serial.available() > before && !rxGapPending) {
+    rxGapPending = true;
+    rxGapAt = before;
   }
 }
 
 void setup() {
+  // LEDs first: clear(true) calls show(), which would stretch a servo pulse
+  // if the servos were already running.
+  // Works the same with no strip connected: show() just clocks out data.
+  FastLED.addLeds<WS2812B, PIN_LEDS, GRB>(leds, NUM_LEDS);
+  FastLED.setBrightness(DIM_BRIGHTNESS);
+  FastLED.clear(true);
+
   // Write the rest angle before attach() so the first pulse is already at
   // rest instead of the library's default 90.
   for (uint8_t i = 0; i < NUM_SERVOS; i++) {
@@ -246,11 +308,6 @@ void setup() {
     servos[i].write(SERVO_REST[i]);
     servos[i].attach(SERVO_PINS[i]);
   }
-
-  // Works the same with no strip connected: show() just clocks out data.
-  FastLED.addLeds<WS2812B, PIN_LEDS, GRB>(leds, NUM_LEDS);
-  FastLED.setBrightness(DIM_BRIGHTNESS);
-  FastLED.clear(true);
 
   Serial.begin(115200);
   Serial.println(F("READY"));
@@ -261,4 +318,5 @@ void loop() {
   unsigned long now = millis();  // after readSerial, so now >= lastValidMs
   updateWatchdog(now);
   updateLeds(now);
+  flushLeds();
 }

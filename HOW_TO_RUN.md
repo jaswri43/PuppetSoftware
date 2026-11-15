@@ -105,7 +105,44 @@ Turn on the servo power supply first. Run one tool at a time.
 
 ---
 
-## 6. Run the tests
+## 6. What Ulric does
+
+A normal visit goes in this order:
+**Notice → Safety tip → Watching**, then extras until the guest leaves, then
+**Farewell**. Each time, he picks one of the lines for that moment at random,
+and he doesn't repeat a line until he has used them all.
+
+| When | Show state | What he does | Lights | Example line |
+|---|---|---|---|---|
+| Nobody there | IDLE | Head hangs low, drifting slowly | Purple | *(silent)* |
+| A guest stands in the middle of the view for about 1 s | NOTICE | Looks up at them | Amber | "Oh. More of you." |
+| Right after noticing | SAFETY | Wags a hand while giving one safety tip | Amber | "Hands, arms, feet and legs stay inside the vehicle. Ask me how I learned." |
+| Between everything else | WATCHING | Head partly raised, gently swaying | Purple | *(silent)* |
+| Every 4-8 s while the guest stays | STORY | Gestures with his left arm | Amber | "One sip. One twig. Now I'm strings and painted wood." |
+| Every 4-8 s while the guest stays (never twice in a row) | SPELL | Both arms up, shaking, then slumps when it fails | Rainbow, then fizzle | "Ancient powers, hear me! Unbind Ulric!" ... "Nothing. Of course." |
+| Guest waves | REACT | Waves back grudgingly | Amber | "Waving. How original." |
+| Guest gets too close | REACT | Recoils: head up, arms up | Red flash | "Back up! This is my booth!" |
+| Guest leaves (nobody in view for about 2 s) | FAREWELL | Nods | Amber | "Enjoy the ride. I'll be here. Forever." |
+| Guest raises both arms | *(no change)* | Nothing yet: detected but ignored until the team decides on a reaction | | |
+
+Whenever he talks, his jaw opens and closes with the line.
+
+**What can interrupt what:**
+- **The guest leaving** stops whatever he's doing and goes to the farewell.
+- **A new guest arriving** cuts the farewell short and starts a new visit.
+- **The safety tip** can only be interrupted by the guest leaving.
+- **Waves** only get a reaction while he's watching. They're ignored during a
+  story or spell.
+- **Getting too close** gets a reaction while he's watching, and also
+  interrupts a story or spell.
+- He never says two lines at once.
+
+The lines are **placeholders** until the real script is written. All of this
+is set in `content/ulric/character.yaml` (see step 8).
+
+---
+
+## 7. Run the tests
 
 ```
 .venv\Scripts\python -m pytest
@@ -116,7 +153,7 @@ It takes about a second and doesn't need any hardware. Everything should say
 
 ---
 
-## 7. Changing what Ulric says and does
+## 8. Changing what Ulric says and does
 
 | To change... | Edit |
 |---|---|
@@ -125,7 +162,7 @@ It takes about a second and doesn't need any hardware. Everything should say
 | How gestures are detected (e.g. how close is "too close") | `config/vision.yaml` |
 | Servo limits, serial port | `config/hardware.yaml` |
 
-After editing, run the tests (step 6), then restart the show. If a file has a
+After editing, run the tests (step 7), then restart the show. If a file has a
 mistake, the show won't start and the message says which file and setting to fix.
 
 ---

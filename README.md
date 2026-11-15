@@ -6,38 +6,58 @@ classification; events turn into simple text commands sent over USB serial to
 an Arduino that pulls three strings (head, left arm, right arm), opens and
 closes the jaw with a micro servo in the head, and runs a 60-LED WS2812B strip.
 
-**Milestone 1** runs entirely on the laptop: webcam → pose → presence +
-gestures → events → temporary reaction mapper → rig → **mock** serial backend,
-with a debug overlay showing exactly what would be sent.
+The show (milestone 2) turns what the camera sees into Ulric's behavior:
+lines through the laptop speakers, keyframed motion, jaw sync and lights. See
+*The show* below.
 
 ```
 camera ─► pose (worker thread) ─► presence ─┐
-                                 gestures ──┴► events ─► reactions ─► rig ─► backend (mock | serial)
+                                 gestures ──┴► events ─► show ─► rig ─► backend (mock | serial)
+                                                          └──► audio (laptop speakers)
 ```
 
-## Setup
+## Setup on a new laptop
 
-Python 3.11 or 3.12 (developed on 3.11.9 with mediapipe 1.0.1).
+Get the project folder onto the laptop (`git clone`, or copy it), then run
+one script from inside it. Setup is safe to re-run, and it skips anything
+already done.
 
-```bash
-python -m venv .venv
-# Windows:  .venv\Scripts\activate      macOS/Linux:  source .venv/bin/activate
-pip install -e ".[dev]"
-python tools/download_model.py               # models/pose_landmarker_full.task
-python tools/download_model.py --variant lite  # optional, faster
-```
+| | Windows | macOS / Linux |
+|---|---|---|
+| Software only | double-click `setup.bat` | `./setup.sh` |
+| Software + Arduino toolchain | `setup.bat -Firmware` | `./setup.sh --firmware` |
+| Flash the Arduino | `upload_firmware.bat` | `./upload_firmware.sh` |
+| Start the show | `run.bat` | `./run.sh` |
+
+Setup does the following:
+
+- Finds Python 3.11 or 3.12, and installs 3.11 if it's missing (winget on
+  Windows, Homebrew on a Mac). mediapipe doesn't support newer Pythons yet.
+- Creates `.venv` and installs the packages from `pyproject.toml`.
+- Downloads the pose model into `models/`.
+- Runs the tests as a self-check.
+- With the firmware option, installs `arduino-cli`, the AVR core, Servo and
+  FastLED 3.9.20, and compiles the sketch.
+
+If an antivirus or school network intercepts HTTPS (pip then reports
+`CERTIFICATE_VERIFY_FAILED`), `setup.bat` retries automatically using the
+certificates Windows trusts. On Linux, also run `sudo apt install libportaudio2`
+for audio.
 
 `models/` and `logs/` are gitignored.
 
 ## Running
 
+`run.bat` / `./run.sh` pass their options through to `python -m puppet`:
+
 ```bash
-python -m puppet                          # default webcam, mock backend, debug window
-python -m puppet --source 1               # another webcam
-python -m puppet --source clips/wave.mp4  # recorded clip (loops)
-python -m puppet --no-window              # headless; Ctrl+C to quit
-python -m puppet --backend serial              # real Arduino (see Hardware bring-up)
-python -m puppet --backend serial --port COM3   # ...on a specific port
+run.bat                               # default webcam, mock backend, debug window
+run.bat --source 1                    # another webcam
+run.bat --source clips/wave.mp4       # recorded clip (loops)
+run.bat --no-window                   # headless; Ctrl+C to quit
+run.bat --no-audio                    # don't play voice lines (timing and jaw still run)
+run.bat --backend serial              # real Arduino (see Hardware bring-up)
+run.bat --backend serial --port COM3  # ...on a specific port
 ```
 
 Video files loop and use their own timeline (frame index / fps), and every
@@ -57,8 +77,9 @@ Every command line is validated and logged to the console and
 | `d` | toggle the gesture-metrics panel |
 
 - **Top left:** vision FPS, main loop FPS, presence state with time in that state,
-  live gesture metrics against their thresholds, and recent events. Events
-  highlighted in yellow fired within the last second.
+  the show state, live gesture metrics against their thresholds, and recent
+  events. Events highlighted in yellow fired within the last second.
+- **Bottom center:** the line Ulric is saying, as a subtitle.
 - **Main view:** the primary guest's skeleton in green, other people faded,
   center-band lines (cyan), the shoulder midpoint, and the estimated head-top
   line used by `arms_up`. A red border means the guest is currently past the
@@ -74,7 +95,7 @@ Every command line is validated and logged to the console and
 |------|------|-----|
 | Theme (character), backend, log dir | `config/app.yaml` | `theme`, `backend`, `log_dir`, `recent_lines` |
 | Serial port / baud / READY wait | `config/hardware.yaml` | `serial.*` |
-| Loop rate, servo deadband, periodic re-send | `config/hardware.yaml` | `output.rate_hz`, `output.min_change_deg`, `output.resend_s` |
+| Loop rate, servo deadband, speed limit, periodic re-send | `config/hardware.yaml` | `output.*` |
 | Servo rest / min / max / direction | `config/hardware.yaml` | `servos.<channel>.*` (**calibrate me**) |
 | Camera index or file, resolution, mirror | `config/vision.yaml` | `camera.*` |
 | Model file (full / lite), people tracked, visibility cutoff | `config/vision.yaml` | `pose.*` |
@@ -83,7 +104,8 @@ Every command line is validated and logged to the console and
 | Wave window / reversals / amplitude / cooldown | `config/vision.yaml` | `gestures.wave.*` |
 | Arms-up head-top offset / hold / cooldown | `config/vision.yaml` | `gestures.arms_up.*` |
 | Too-close width / hold / cooldown | `config/vision.yaml` | `gestures.too_close.*` |
-| LED colors, event → action reactions | `content/<theme>/character.yaml` | `colors`, `reactions` |
+| LED colors, motions, lines, show timing and reactions | `content/<theme>/character.yaml` | `colors`, `motions`, `situations`, `show` |
+| Voice recordings (WAV) | `content/<theme>/audio/` | referenced by `file:` in a line |
 
 All config is loaded at startup by `src/puppet/config.py`. A missing or invalid
 key stops the program with a message naming the file and key.
@@ -129,6 +151,47 @@ also still means "the tracked guest or whoever replaced them", so if the guest
 leaves while someone else stays in view, that person takes over without a
 `guest_left` / `guest_arrived` pair.
 
+## The show
+
+`show/show.py` is Ulric's state machine. Everything he says and does is in
+`content/ulric/character.yaml`, so the code holds no character content.
+
+```
+IDLE ─guest_arrived─► NOTICE ─► SAFETY ─► WATCHING ◄──► STORY / SPELL (random extra every few s)
+  ▲                                          │  ▲
+  │                               wave, too_close  └─ REACT
+  └──── FAREWELL ◄──guest_left── (from any state)
+```
+
+- **A visit:** Ulric notices the guest, gives one safety tip, then watches.
+  While the guest stays, an extra (a story or a failed escape spell) starts
+  every `extra_gap_s`, never the same extra twice in a row.
+- **Rules from the spec:**
+  - The guest leaving beats everything, and a new guest arriving cuts the
+    farewell short.
+  - SAFETY is only interrupted by the guest leaving.
+  - Gestures react from WATCHING. `too_close` may also cut short a story or a
+    spell, but waves are ignored during them.
+  - There's one audio player, so lines never overlap.
+  - `arms_up` is detected but ignored until a reaction is added for it (spec
+    section 9).
+- **Situations** are the beats of the show: a line, an optional motion, an LED
+  color and an FX, played together. A situation ends when both the line and
+  the motion finish. `then:` chains one situation into the next (spell → spell_fail).
+  Lines are picked at random, with no repeats until every line has been used.
+- **Motions** are keyframes per channel (`[seconds, position]`), eased
+  between keyframes. Each **stance** (idle, watching) has a pose and a looping
+  motion for when nothing else is happening. The head can only be pulled up or
+  let fall, so the watching pose holds it partly raised (0.3) to leave room for
+  nods.
+- **The jaw** follows the loudness of the line being said, sampled every 30 ms.
+  Loudness below `jaw.threshold` keeps it shut.
+- **Voice lines:** a line can be just text, which makes it a silent stand-in.
+  It's timed by word count, shown as a subtitle, and still moves the jaw. Add
+  `file: name.wav` and put the recording in `content/ulric/audio/` to use real
+  audio; a missing file falls back to the stand-in with a warning. Use 16-bit
+  PCM WAV files. The current lines are **placeholders**.
+
 ## Output
 
 - `output/protocol.py` builds and validates the wire format
@@ -136,14 +199,13 @@ leaves while someone else stays in view, that person takes over without a
   `FX:FIZZLE|RAINBOW|FLASH <RRGGBB>|OFF`, `PING`; newline-terminated, 115200 baud).
 - `output/rig.py` maps a normalized position (0 = rest, 1 = full pull) to an
   angle: linear from `rest` toward `max` (or toward `min` with `invert: true`),
-  clamped to `[min, max]`. It sends at most one line per servo per tick, and
-  only when the angle moves at least `min_change_deg`. Returning exactly to
-  rest always sends. All servos are sent to rest on startup. Every
-  `resend_s` it sends every servo angle and the LED color again, which
-  repairs any line the firmware discarded (see *LEDs and servo jitter*).
-- `reactions.py` is the **temporary** milestone-1 event → action mapper. After
-  a reaction's `hold_s`, the servos it moved return to rest. It will be
-  replaced by the character state machine.
+  clamped to `[min, max]`. It moves each servo at most `max_speed_dps`, and
+  sends at most one line per servo per tick, only when the angle moves at least
+  `min_change_deg`. Returning exactly to rest always sends. All servos are sent
+  to rest on startup. With the serial backend, every `resend_s` it sends every
+  servo angle and the LED color again, which repairs any line the firmware
+  discarded (see *LEDs and servo jitter*). The LED color isn't re-sent while an
+  FX is running, because that would end the effect.
 - `SerialBackend` auto-detects the port, waits for `READY`, and logs everything
   the Arduino sends back (`ERR <line>` as an error). It sends `PING` whenever it
   has been quiet for 0.5 s, so the firmware's 1.5 s watchdog only trips if the
@@ -192,7 +254,12 @@ The sketch is `firmware/puppet_muscle/puppet_muscle.ino`. It needs the **Servo**
 library and **FastLED 3.9.x**. FastLED 3.10 adds a Timer1 interrupt that
 clashes with Servo, so the sketch won't link with it.
 
-With arduino-cli:
+The easy way: run `setup.bat -Firmware` once (`./setup.sh --firmware` on a Mac),
+then `upload_firmware.bat` (`./upload_firmware.sh`) whenever you need to flash.
+It finds the Uno's port; pass `-Port COM3` (or the port as an argument on a Mac)
+if it picks the wrong one.
+
+By hand with arduino-cli:
 
 ```bash
 arduino-cli core install arduino:avr
@@ -214,18 +281,19 @@ recovers as soon as a valid line arrives.
 
 ### Bench test and calibrate
 
-Close anything else using the port first (serial monitor, the app).
+Close anything else using the port first (serial monitor, the app). Run the
+tools with the project's Python (on a Mac, `.venv/bin/python` instead):
 
 ```bash
-python tools/servo_test.py          # pick a servo; sweep it slowly or send single angles
-python tools/calibrate.py           # find rest / min / max and save them to config/hardware.yaml
-python tools/led_test.py            # solid colors, each FX, and the servo jitter test
+.venv\Scripts\python tools/servo_test.py   # pick a servo; sweep it slowly or send single angles
+.venv\Scripts\python tools/calibrate.py    # find rest / min / max and save them to config/hardware.yaml
+.venv\Scripts\python tools/led_test.py     # solid colors, each FX, and the servo jitter test
 ```
 
 All three accept `--port COM3`. All three send every servo to rest on start and on exit.
 
 `led_test.py` sets a solid color (RRGGBB or a color name from the character,
-e.g. `idle`) and runs `FIZZLE`, `RAINBOW`, `FLASH` and `OFF`. If red and green
+e.g. `magic`) and runs `FIZZLE`, `RAINBOW`, `FLASH` and `OFF`. If red and green
 look swapped, the strip isn't GRB; change `GRB` in the sketch's
 `FastLED.addLeds` line. The **jitter test** holds one servo at an angle you
 pick, first with the LEDs still and then while `RAINBOW` redraws the strip at
@@ -266,8 +334,8 @@ boot and watchdog rest positions match the YAML.
 ### Run it on the rig
 
 ```bash
-python -m puppet --backend serial               # first Arduino-like port
-python -m puppet --backend serial --port COM3
+run.bat --backend serial               # first Arduino-like port (./run.sh on a Mac)
+run.bat --backend serial --port COM3
 ```
 
 Or set `backend: serial` in `config/app.yaml`. Opening the port resets the Uno,
@@ -277,10 +345,12 @@ so the app waits up to `serial.ready_timeout_s` for `READY` before starting.
 ## Tests
 
 ```bash
-pytest
+.venv\Scripts\python -m pytest      # .venv/bin/python on a Mac; setup runs these too
 ```
 
-The tests use synthetic poses with explicit timestamps and don't need a webcam.
-They cover presence, primary-guest tracking, all three gestures, rig mapping/clamping/send-on-change,
-the protocol, the reaction mapper, config validation and editing, and the serial
-backend (against a fake port).
+The tests use synthetic poses and a fake clock with explicit timestamps, and
+don't need a webcam, speakers or hardware. They cover presence, primary-guest
+tracking, all three gestures, the show's states and interruption rules, motion
+and audio envelopes, rig mapping/clamping/speed limit/send-on-change, the
+protocol, config validation and editing, and the serial backend (against a
+fake port).

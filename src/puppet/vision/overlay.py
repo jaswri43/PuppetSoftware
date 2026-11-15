@@ -46,6 +46,8 @@ class OverlayData:
     metrics: GestureMetrics
     events: Sequence[tuple[Event, float]]   # (event, time.monotonic() when handled), newest last
     rig: RigState
+    show_state: str
+    show_line: str | None   # line being said, shown as a subtitle
     serial_lines: Sequence[str]
     vision_fps: float
     loop_fps: float
@@ -94,6 +96,7 @@ class Overlay:
         self._draw_status_panel(img, d)
         self._draw_rig_panel(img, d.rig)
         self._draw_serial_panel(img, d.serial_lines)
+        self._draw_subtitle(img, d.show_line)
         _text(img, "q quit   m mirror   d metrics", 10, self._h - 10, GREY, 0.45)
         return img
 
@@ -138,6 +141,7 @@ class Overlay:
             (f"vision {d.vision_fps:4.1f} fps   loop {d.loop_fps:4.1f} fps", WHITE),
             (f"guest: {d.presence_state.value.upper()}  {d.presence_time:5.1f}s{_guest_tag(d.result)}",
              PRESENCE_COLORS[d.presence_state]),
+            (f"show:  {d.show_state.upper()}", CYAN),
         ]
         if self.show_metrics:
             g = self.cfg.gestures
@@ -190,6 +194,25 @@ class Overlay:
         if rig.last_fx:
             fx = f"{rig.last_fx} ({time.monotonic() - (rig.last_fx_at or 0):.0f}s ago)"
         _text(img, f"FX   {fx}", x0 + 8, y + 8, WHITE, 0.45)
+
+    def _draw_subtitle(self, img: np.ndarray, line: str | None) -> None:
+        """What Ulric is saying, wrapped and centered near the bottom."""
+        if not line:
+            return
+        rows, row = [], ""
+        for word in line.split():
+            if row and len(row) + 1 + len(word) > 60:
+                rows.append(row)
+                row = word
+            else:
+                row = f"{row} {word}".strip()
+        rows.append(row)
+        y0 = self._h - 40 - 30 * len(rows)
+        for i, r in enumerate(rows):
+            (tw, _), _ = cv2.getTextSize(r, FONT, 0.8, 2)
+            x = (self._w - tw) // 2
+            _panel(img, x - 8, y0 + 30 * i - 24, tw + 16, 32)
+            _text(img, r, x, y0 + 30 * i, YELLOW, 0.8, 2)
 
     def _draw_serial_panel(self, img: np.ndarray, lines: Sequence[str]) -> None:
         shown = list(lines)[-10:]

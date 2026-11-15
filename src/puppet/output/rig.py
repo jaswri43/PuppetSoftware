@@ -14,11 +14,15 @@ from puppet.output.backends import Backend
 
 
 class Rig:
-    def __init__(self, servos: dict[str, ServoConfig], backend: Backend, min_change_deg: int):
+    def __init__(self, servos: dict[str, ServoConfig], backend: Backend, min_change_deg: int,
+                 max_step_deg: float | None = None):
+        """max_step_deg: furthest a servo moves per tick (None = jump straight to the target)."""
         self.servos = servos
         self.backend = backend
         self.min_change_deg = min_change_deg
+        self.max_step_deg = max_step_deg
         self._targets: dict[str, float] = dict.fromkeys(servos, 0.0)
+        self._current: dict[str, float | None] = dict.fromkeys(servos, None)  # speed-limited angle
         self._sent: dict[str, int | None] = dict.fromkeys(servos, None)
         self._aux: list[str] = []
         self._led: str | None = None
@@ -41,6 +45,9 @@ class Rig:
 
     def fx(self, name: str, color: str | None = None) -> None:
         self._aux.append(protocol.fx(name, color))
+        # The effect owns the strip now: the next set_led must be sent even if the
+        # color is unchanged, and resend_all mustn't cut a RAINBOW short.
+        self._led = None
 
     def angle_for(self, channel: str, pos: float) -> int:
         s = self.servos[channel]
@@ -55,6 +62,7 @@ class Rig:
             self._targets[ch] = 0.0
             self.backend.send(protocol.servo(s.cmd, s.rest))
             self._sent[ch] = s.rest
+            self._current[ch] = s.rest
 
     def resend_all(self) -> None:
         """Send every servo's angle and the LED color again on the next tick.
@@ -79,5 +87,9 @@ class Rig:
         self._aux.clear()
 
     def _next_angle(self, channel: str) -> int:
-        # Motion profiles (easing, speed limits) go here later; for now jump straight to target.
-        return self.angle_for(channel, self._targets[channel])
+        target = self.angle_for(channel, self._targets[channel])
+        current = self._current[channel]
+        if current is not None and self.max_step_deg is not None:
+            target = current + max(-self.max_step_deg, min(self.max_step_deg, target - current))
+        self._current[channel] = target
+        return math.floor(target + 0.5)

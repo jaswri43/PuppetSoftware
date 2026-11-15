@@ -1,8 +1,8 @@
-"""python -m puppet [--source 0|clip.mp4] [--backend mock|serial] [--port PORT] [--no-window]
+"""python -m puppet [--source 0|clip.mp4] [--backend mock|serial] [--port PORT] [--no-window] [--no-audio]
 
 Data flows one way:
   camera -> pose (worker thread) -> presence + gestures -> events
-         -> reaction mapper -> rig -> backend
+         -> show (lines, motion, lights) -> rig -> backend
 The main thread runs a fixed-rate loop for logic, output and the cv2 window.
 """
 
@@ -19,7 +19,8 @@ from puppet.config import Config, ConfigError, load_config
 from puppet.events import Event
 from puppet.output.backends import Backend, MockBackend, SerialBackend
 from puppet.output.rig import Rig
-from puppet.reactions import ReactionMapper
+from puppet.show.audio import AudioPlayer
+from puppet.show.show import Show
 from puppet.vision.camera import Camera
 from puppet.vision.gestures import GestureEngine
 from puppet.vision.pose import PoseDetector, PrimaryTracker, VisionWorker
@@ -34,6 +35,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     p.add_argument("--backend", choices=("mock", "serial"), help="default: config/app.yaml")
     p.add_argument("--port", help="serial port, e.g. COM3 (default: config/hardware.yaml)")
     p.add_argument("--no-window", action="store_true", help="run headless; Ctrl+C to quit")
+    p.add_argument("--no-audio", action="store_true", help="don't play voice lines (timing and jaw still run)")
     return p.parse_args(argv)
 
 
@@ -55,13 +57,14 @@ def make_backend(cfg: Config) -> Backend:
     return MockBackend(cfg.app.log_dir, cfg.app.recent_lines)
 
 
-def run(cfg: Config, show_window: bool) -> None:
+def run(cfg: Config, show_window: bool, sound: bool) -> None:
     cam_cfg = cfg.vision.camera
     camera = Camera(cam_cfg.source, cam_cfg.width, cam_cfg.height)
     detector = PoseDetector(cfg.vision.pose.model, cfg.vision.pose.num_poses, cfg.vision.pose.min_visibility)
     backend = make_backend(cfg)
-    rig = Rig(cfg.hardware.servos, backend, cfg.hardware.output.min_change_deg)
-    mapper = ReactionMapper(cfg.character.reactions, rig)
+    out = cfg.hardware.output
+    rig = Rig(cfg.hardware.servos, backend, out.min_change_deg, max_step_deg=out.max_speed_dps / out.rate_hz)
+    show = Show(cfg.character, rig, AudioPlayer(sound), time.monotonic())
     presence = PresenceTracker(cfg.vision.presence)
     gestures = GestureEngine(cfg.vision.gestures)
     recent_events: deque[tuple[Event, float]] = deque(maxlen=20)
@@ -110,11 +113,11 @@ def run(cfg: Config, show_window: bool) -> None:
                 for event in events:
                     log.info("EVENT %s @ %.2f", event.name, event.timestamp)
                     recent_events.append((event, now))
-                    mapper.handle(event, now)
+                    show.handle(event, now)
 
-            mapper.tick(now)
-            if now >= next_resend:
-                rig.resend_all()  # repairs any line the Arduino discarded
+            show.tick(now)
+            if now >= next_resend and cfg.app.backend == "serial":
+                rig.resend_all()  # repairs any line the Arduino discarded (the mock never drops any)
                 next_resend = now + cfg.hardware.output.resend_s
             rig.tick()
             backend.tick(now)  # serial: heartbeat PING if nothing was sent recently
@@ -128,6 +131,8 @@ def run(cfg: Config, show_window: bool) -> None:
                     metrics=gestures.metrics,
                     events=recent_events,
                     rig=backend.state,
+                    show_state=show.state.value,
+                    show_line=show.line,
                     serial_lines=backend.recent_lines,
                     vision_fps=worker.fps,
                     loop_fps=loop_fps,
@@ -149,6 +154,7 @@ def run(cfg: Config, show_window: bool) -> None:
     finally:
         log.info("shutting down")
         worker.stop()
+        show.stop()
         try:
             rig.rest_all()
             rig.fx("OFF")
@@ -166,7 +172,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     try:
         cfg = apply_overrides(load_config(), args)
-        run(cfg, show_window=not args.no_window)
+        run(cfg, show_window=not args.no_window, sound=not args.no_audio)
     except (ConfigError, FileNotFoundError) as e:
         log.error("%s", e)
         return 1

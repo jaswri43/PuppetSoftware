@@ -13,7 +13,7 @@ from typing import Any
 
 import yaml
 
-from puppet.events import EVENT_NAMES
+from puppet.events import ARMS_UP, TOO_CLOSE, WAVE
 from puppet.output import protocol
 
 
@@ -43,6 +43,7 @@ class OutputConfig:
     rate_hz: float
     min_change_deg: int
     resend_s: float
+    max_speed_dps: float
 
 
 @dataclass(frozen=True)
@@ -132,36 +133,71 @@ class VisionConfig:
 
 
 @dataclass(frozen=True)
-class LedAction:
-    color: str  # RRGGBB, resolved from the character's colors table
+class Line:
+    text: str
+    file: Path | None  # WAV in content/<theme>/audio/; None = silent stand-in
 
 
 @dataclass(frozen=True)
-class ServoAction:
-    channel: str
-    pos: float
+class Motion:
+    tracks: dict[str, tuple[tuple[float, float], ...]]  # channel -> ((seconds, pos), ...)
+    loop: bool = False
+
+    @property
+    def duration(self) -> float:
+        return max((keys[-1][0] for keys in self.tracks.values()), default=0.0)
 
 
 @dataclass(frozen=True)
-class FxAction:
+class Fx:
     name: str
     color: str | None  # RRGGBB
 
 
-Action = LedAction | ServoAction | FxAction
+@dataclass(frozen=True)
+class Situation:
+    """One beat of the show: a line, a motion and lights, played together."""
+
+    lines: tuple[Line, ...]
+    motion: str | None
+    led: str | None  # RRGGBB, set when it starts
+    fx: Fx | None    # started after led
+    then: str | None  # situation that follows straight on (e.g. spell -> spell_fail)
 
 
 @dataclass(frozen=True)
-class Reaction:
-    actions: tuple[Action, ...]
-    hold_s: float
+class Stance:
+    """What Ulric does between situations."""
+
+    pose: dict[str, float]
+    loop: str | None  # motion played on repeat over the pose
+    led: str          # RRGGBB
+
+
+@dataclass(frozen=True)
+class React:
+    situation: str
+    interrupts: tuple[str, ...]  # show states it may cut short besides watching
+
+
+@dataclass(frozen=True)
+class ShowConfig:
+    idle: Stance
+    watching: Stance
+    extras: tuple[str, ...]  # show states picked at random while a guest waits
+    extra_gap_s: tuple[float, float]
+    reacts: dict[str, React]  # gesture event -> reaction
+    jaw_channel: str
+    jaw_threshold: float
 
 
 @dataclass(frozen=True)
 class CharacterConfig:
     name: str
     colors: dict[str, str]
-    reactions: dict[str, Reaction]
+    motions: dict[str, Motion]
+    situations: dict[str, Situation]
+    show: ShowConfig
 
 
 @dataclass(frozen=True)
@@ -294,6 +330,7 @@ def load_hardware(path: Path) -> HardwareConfig:
             rate_hz=_num(o, "rate_hz", ow, lo=1, hi=1000),
             min_change_deg=_int(o, "min_change_deg", ow, lo=0, hi=180),
             resend_s=_num(o, "resend_s", ow, lo=0.1),
+            max_speed_dps=_num(o, "max_speed_dps", ow, lo=1),
         ),
         servos=servos,
     )
@@ -366,8 +403,17 @@ def load_vision(path: Path, root: Path) -> VisionConfig:
     )
 
 
+# Situations the show always plays; extras and reactions name their own.
+REQUIRED_SITUATIONS = ("notice", "safety", "farewell")
+EXTRA_STATES = ("story", "spell")  # show states that can be extras (each plays the situation of the same name)
+GESTURE_EVENTS = (WAVE, ARMS_UP, TOO_CLOSE)
+
+
 def load_character(path: Path, channels: set[str]) -> CharacterConfig:
+    """Load content/<theme>/character.yaml. Audio files live in its audio/ folder."""
     d, w = _read_yaml(path), f"{path.parent.name}/{path.name}:"
+    audio_dir = path.parent / "audio"
+
     colors_d, cw = _sub(d, "colors", w)
     colors = {name: _color(v, _label(cw, name)) for name, v in colors_d.items()}
 
@@ -376,39 +422,147 @@ def load_character(path: Path, channels: set[str]) -> CharacterConfig:
             raise ConfigError(f"{label}: unknown color {value!r}; known: {sorted(colors)}")
         return colors[value]
 
-    reactions_d, rw = _sub(d, "reactions", w)
-    reactions: dict[str, Reaction] = {}
-    for event, rd in reactions_d.items():
-        ew = _label(rw, event)
-        if event not in EVENT_NAMES:
-            raise ConfigError(f"{ew}: unknown event; known: {list(EVENT_NAMES)}")
-        actions_raw = _get(rd, "actions", list, ew)
-        actions: list[Action] = []
-        for i, a in enumerate(actions_raw):
-            aw = f"{ew}.actions[{i}]"
-            if not isinstance(a, dict):
-                raise ConfigError(f"{aw} must be a mapping")
-            if "led" in a:
-                actions.append(LedAction(color_ref(a["led"], f"{aw}.led")))
-            elif "servo" in a:
-                ch = _get(a, "servo", str, aw)
-                if ch not in channels:
-                    raise ConfigError(f"{aw}.servo: unknown channel {ch!r}; hardware.yaml has {sorted(channels)}")
-                actions.append(ServoAction(ch, _num(a, "pos", aw, 0, 1)))
-            elif "fx" in a:
-                name = _get(a, "fx", str, aw)
-                if name not in protocol.FX_NAMES:
-                    raise ConfigError(f"{aw}.fx must be one of {protocol.FX_NAMES}, got {name!r}")
-                needs_color = name in protocol.FX_WITH_COLOR
-                if needs_color != ("color" in a):
-                    raise ConfigError(f"{aw}: FX {name} {'needs' if needs_color else 'takes no'} color")
-                color = color_ref(a["color"], f"{aw}.color") if needs_color else None
-                actions.append(FxAction(name, color))
-            else:
-                raise ConfigError(f"{aw} must have one of: led, servo, fx")
-        reactions[event] = Reaction(tuple(actions), _num(rd, "hold_s", ew, lo=0))
+    show_d, shw = _sub(d, "show", w)
+    jaw_d, jw = _sub(show_d, "jaw", shw)
+    jaw = _get(jaw_d, "channel", str, jw)
+    if jaw not in channels:
+        raise ConfigError(f"{_label(jw, 'channel')}: unknown channel {jaw!r}; hardware.yaml has {sorted(channels)}")
 
-    return CharacterConfig(name=_get(d, "name", str, w), colors=colors, reactions=reactions)
+    def channel_ref(ch: Any, label: str) -> str:
+        if ch == jaw:
+            raise ConfigError(f"{label}: {jaw!r} follows the audio and can't be animated")
+        if ch not in channels:
+            raise ConfigError(f"{label}: unknown channel {ch!r}; hardware.yaml has {sorted(channels)}")
+        return ch
+
+    motions_d, mw = _sub(d, "motions", w)
+    motions: dict[str, Motion] = {}
+    for name, md in motions_d.items():
+        mdw = _label(mw, name)
+        if not isinstance(md, dict):
+            raise ConfigError(f"{mdw} must be a mapping")
+        tracks: dict[str, tuple[tuple[float, float], ...]] = {}
+        for ch, keys in md.items():
+            if ch == "loop":
+                continue
+            kw = _label(mdw, str(ch))
+            channel_ref(ch, kw)
+            if not isinstance(keys, list) or not keys:
+                raise ConfigError(f"{kw} must be a list of [seconds, position] keyframes")
+            parsed: list[tuple[float, float]] = []
+            for i, k in enumerate(keys):
+                if (not isinstance(k, list) or len(k) != 2
+                        or not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in k)):
+                    raise ConfigError(f"{kw}[{i}] must be [seconds, position], got {k!r}")
+                t, pos = float(k[0]), float(k[1])
+                if not 0 <= pos <= 1:
+                    raise ConfigError(f"{kw}[{i}]: position must be 0.0-1.0, got {pos}")
+                if (i == 0 and t != 0) or (parsed and t < parsed[-1][0]):
+                    raise ConfigError(f"{kw}[{i}]: times must start at 0 and never go backwards")
+                parsed.append((t, pos))
+            tracks[ch] = tuple(parsed)
+        if not tracks:
+            raise ConfigError(f"{mdw} must animate at least one channel")
+        motions[name] = Motion(tracks, _get(md, "loop", bool, mdw) if "loop" in md else False)
+
+    def motion_ref(value: Any, label: str) -> str:
+        if value not in motions:
+            raise ConfigError(f"{label}: unknown motion {value!r}; known: {sorted(motions)}")
+        return value
+
+    def fx_ref(value: Any, label: str) -> Fx:
+        parts = value.split() if isinstance(value, str) else []
+        if not parts or parts[0] not in protocol.FX_NAMES or len(parts) > 2:
+            raise ConfigError(f"{label} must be one of {protocol.FX_NAMES} (FLASH takes a color), got {value!r}")
+        needs_color = parts[0] in protocol.FX_WITH_COLOR
+        if needs_color != (len(parts) == 2):
+            raise ConfigError(f"{label}: FX {parts[0]} {'needs' if needs_color else 'takes no'} color")
+        return Fx(parts[0], color_ref(parts[1], label) if needs_color else None)
+
+    sits_d, sw = _sub(d, "situations", w)
+    situations: dict[str, Situation] = {}
+    for name, sd in sits_d.items():
+        sdw = _label(sw, name)
+        lines_raw = _get(sd, "lines", list, sdw)
+        if not lines_raw:
+            raise ConfigError(f"{_label(sdw, 'lines')} needs at least one line")
+        lines = []
+        for i, ld in enumerate(lines_raw):
+            lw = f"{sdw}.lines[{i}]"
+            if isinstance(ld, str):
+                lines.append(Line(ld, None))
+            elif isinstance(ld, dict):
+                lines.append(Line(_get(ld, "text", str, lw), audio_dir / _get(ld, "file", str, lw)))
+            else:
+                raise ConfigError(f"{lw} must be text or {{text: ..., file: ...}}")
+        situations[name] = Situation(
+            lines=tuple(lines),
+            motion=motion_ref(sd["motion"], _label(sdw, "motion")) if "motion" in sd else None,
+            led=color_ref(sd["led"], _label(sdw, "led")) if "led" in sd else None,
+            fx=fx_ref(sd["fx"], _label(sdw, "fx")) if "fx" in sd else None,
+            then=_get(sd, "then", str, sdw) if "then" in sd else None,
+        )
+
+    def situation_ref(value: Any, label: str) -> str:
+        if value not in situations:
+            raise ConfigError(f"{label}: unknown situation {value!r}; known: {sorted(situations)}")
+        return value
+
+    for name in REQUIRED_SITUATIONS:
+        situation_ref(name, f"{sw} (required)")
+    for name, sit in situations.items():
+        seen = {name}
+        while sit.then is not None:
+            situation_ref(sit.then, _label(_label(sw, name), "then"))
+            if sit.then in seen:
+                raise ConfigError(f"{_label(sw, name)}: 'then' chain loops back to {sit.then!r}")
+            seen.add(sit.then)
+            sit = situations[sit.then]
+
+    def stance(key: str) -> Stance:
+        sd, sdw = _sub(show_d, key, shw)
+        pose_d, pw = _sub(sd, "pose", sdw)
+        pose = {channel_ref(ch, _label(pw, str(ch))): _num(pose_d, ch, pw, 0, 1) for ch in pose_d}
+        loop = motion_ref(sd["loop"], _label(sdw, "loop")) if "loop" in sd else None
+        return Stance(pose, loop, color_ref(_get(sd, "led", str, sdw), _label(sdw, "led")))
+
+    extras = tuple(_get(show_d, "extras", list, shw))
+    for x in extras:
+        if x not in EXTRA_STATES:
+            raise ConfigError(f"{_label(shw, 'extras')}: {x!r} isn't an extra; choose from {list(EXTRA_STATES)}")
+        situation_ref(x, _label(shw, "extras"))
+    gap = _get(show_d, "extra_gap_s", list, shw)
+    if (len(gap) != 2 or not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in gap)
+            or not 0 <= gap[0] <= gap[1]):
+        raise ConfigError(f"{_label(shw, 'extra_gap_s')} must be [min, max] seconds, got {gap!r}")
+
+    reacts_d, rw = _sub(show_d, "reacts", shw)
+    reacts: dict[str, React] = {}
+    for event, rd in reacts_d.items():
+        ew = _label(rw, event)
+        if event not in GESTURE_EVENTS:
+            raise ConfigError(f"{ew}: only gestures can trigger reactions: {list(GESTURE_EVENTS)}")
+        interrupts = tuple(_get(rd, "interrupts", list, ew)) if "interrupts" in rd else ()
+        for s in interrupts:
+            if s not in EXTRA_STATES:
+                raise ConfigError(f"{_label(ew, 'interrupts')}: can only interrupt {list(EXTRA_STATES)}, got {s!r}")
+        reacts[event] = React(situation_ref(_get(rd, "situation", str, ew), _label(ew, "situation")), interrupts)
+
+    return CharacterConfig(
+        name=_get(d, "name", str, w),
+        colors=colors,
+        motions=motions,
+        situations=situations,
+        show=ShowConfig(
+            idle=stance("idle"),
+            watching=stance("watching"),
+            extras=extras,
+            extra_gap_s=(float(gap[0]), float(gap[1])),
+            reacts=reacts,
+            jaw_channel=jaw,
+            jaw_threshold=_num(jaw_d, "threshold", jw, 0, 1),
+        ),
+    )
 
 
 def update_servo_value(path: Path, servo: str, key: str, value: int) -> HardwareConfig:

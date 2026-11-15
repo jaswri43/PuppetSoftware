@@ -103,15 +103,39 @@ def test_resend_all_repeats_current_angles_and_led(servos, backend):
     rig = make_rig(servos, backend)
     rig.set("head", 0.5)
     rig.set_led("7D4CC9")
-    rig.fx("FLASH", "E0584A")
     rig.tick()
     backend.recent_lines.clear()
 
     rig.resend_all()
     rig.tick()
-    assert sent(backend) == ["HEAD:110", "LARM:20", "RARM:20", "JAW:90", "LED:7D4CC9"]  # FX is one-shot
+    assert sent(backend) == ["HEAD:110", "LARM:20", "RARM:20", "JAW:90", "LED:7D4CC9"]
     rig.tick()  # back to sending only on change
     assert len(sent(backend)) == 5
+
+
+def test_effect_owns_the_strip_until_next_led(servos, backend):
+    rig = make_rig(servos, backend)
+    rig.set_led("7D4CC9")
+    rig.fx("RAINBOW")
+    rig.tick()
+    backend.recent_lines.clear()
+
+    rig.resend_all()  # must not send LED:, which would stop the RAINBOW
+    rig.tick()
+    assert sent(backend) == ["HEAD:90", "LARM:20", "RARM:20", "JAW:90"]
+    rig.set_led("7D4CC9")  # same color as before the effect, but it's needed to end it
+    rig.tick()
+    assert sent(backend)[-1] == "LED:7D4CC9"
+
+
+def test_speed_limit(servos, backend):
+    rig = Rig(servos, backend, min_change_deg=1, max_step_deg=10)
+    rig.tick()  # startup jumps straight to rest
+    backend.recent_lines.clear()
+    rig.set("head", 1.0)  # 90 -> 130
+    for _ in range(5):
+        rig.tick()
+    assert sent(backend) == ["HEAD:100", "HEAD:110", "HEAD:120", "HEAD:130"]
 
 
 def test_resend_all_before_any_led_sends_no_led(servos, backend):

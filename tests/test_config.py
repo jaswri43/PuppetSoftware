@@ -2,7 +2,7 @@ import shutil
 
 import pytest
 
-from puppet.config import ConfigError, LedAction, load_config, update_servo_value
+from puppet.config import ConfigError, Fx, load_config, update_servo_value
 
 
 def copy_project(project_root, tmp_path):
@@ -16,7 +16,10 @@ def test_shipped_config_loads(project_root):
     assert cfg.vision.gestures.wave.min_reversals == 3
     assert set(cfg.hardware.servos) == {"head", "larm", "rarm", "jaw"}
     assert cfg.hardware.output.resend_s > 0
-    assert cfg.character.reactions["guest_left"].actions == (LedAction(cfg.character.colors["idle"]),)
+    ch = cfg.character
+    assert {"notice", "safety", "farewell"} <= set(ch.situations)
+    assert ch.situations["too_close"].fx == Fx("FLASH", ch.colors["alarm"])
+    assert "arms_up" not in ch.show.reacts  # undecided in the spec, so ignored for now
 
 
 def test_shipped_jaw_rests_closed(project_root):
@@ -34,8 +37,20 @@ def test_shipped_jaw_rests_closed(project_root):
         ("config/hardware.yaml", "rest: 90, min: 60", "rest: 50, min: 60", "need min <= rest <= max"),
         ("config/hardware.yaml", "resend_s: 2.0", "resend_s: 0", "output.resend_s must be >= 0.1"),
         ("config/app.yaml", "backend: mock", "backend: wifi", "backend must be"),
-        ("content/ulric/character.yaml", "{led: idle}", "{led: mauve}", "unknown color 'mauve'"),
-        ("content/ulric/character.yaml", "{servo: rarm, pos: 0.7}", "{servo: tail, pos: 0.7}", "unknown channel 'tail'"),
+        ("content/ulric/character.yaml", "fx: FLASH alarm", "fx: FLASH mauve", "unknown color 'mauve'"),
+        ("content/ulric/character.yaml", "fx: FLASH alarm", "fx: FLASH", "FX FLASH needs color"),
+        ("content/ulric/character.yaml", "motion: wave_back", "motion: wave_hello", "unknown motion 'wave_hello'"),
+        ("content/ulric/character.yaml", "rarm: [[0, 0.0], [0.4, 0.65]", "tail: [[0, 0.0], [0.4, 0.65]",
+         "unknown channel 'tail'"),
+        ("content/ulric/character.yaml", "head: [[0, 0.3], [0.25, 0.05]", "jaw: [[0, 0.3], [0.25, 0.05]",
+         "'jaw' follows the audio"),
+        ("content/ulric/character.yaml", "[0.5, 0.75], [1.5, 0.7]", "[0.5, 0.75], [0.4, 0.7]", "never go backwards"),
+        ("content/ulric/character.yaml", "  farewell:\n    motion: nod", "  goodbye:\n    motion: nod",
+         "unknown situation 'farewell'"),
+        ("content/ulric/character.yaml", "wave: {situation: wave}", "guest_left: {situation: wave}",
+         "only gestures can trigger reactions"),
+        ("content/ulric/character.yaml", "then: spell_fail", "then: spell", "'then' chain loops back to 'spell'"),
+        ("content/ulric/character.yaml", "extras: [story, spell]", "extras: [story, dance]", "isn't an extra"),
     ],
 )
 def test_bad_config_fails_with_clear_message(project_root, tmp_path, file, old, new, message):

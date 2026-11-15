@@ -1,15 +1,18 @@
 """The show: Ulric's state machine, turning vision events into lines, motion and lights.
 
 A visit goes IDLE -> NOTICE -> SAFETY -> WATCHING, and while the guest stays,
-WATCHING alternates with a random extra (STORY or SPELL) every few seconds.
+WATCHING alternates with a random extra (STORY, SPELL or another safety TIP)
+every extra_gap_s.
 Gestures play a REACT situation and return to WATCHING. FAREWELL plays when
 the guest leaves, then IDLE.
 
 Rules (spec section 9):
   - the guest leaving beats everything; a new guest arriving cuts a farewell
-  - SAFETY is only interrupted by the guest leaving
+  - SAFETY (and a TIP extra) is only interrupted by the guest leaving
   - reactions start from WATCHING, or cut short the extras listed in their
-    `interrupts:` (waves are ignored during STORY and SPELL)
+    `interrupts:` (waves are ignored during extras)
+  - a reaction doesn't restart the wait for the next extra, so a guest who
+    keeps waving can't hold extras off forever
   - one audio player, so lines never overlap
 
 Each situation plays a line, an optional motion and optional lights together,
@@ -40,6 +43,7 @@ class State(Enum):
     REACT = "react"
     STORY = "story"
     SPELL = "spell"
+    TIP = "tip"
     FAREWELL = "farewell"
 
 
@@ -50,8 +54,12 @@ AFTER = {
     State.REACT: State.WATCHING,
     State.STORY: State.WATCHING,
     State.SPELL: State.WATCHING,
+    State.TIP: State.WATCHING,
     State.FAREWELL: State.IDLE,
 }
+
+# After a reaction, wait at least this long before an extra that came due during it.
+AFTER_REACT_PAUSE_S = 3.0
 
 
 class Show:
@@ -120,14 +128,18 @@ class Show:
     def _enter(self, state: State, now: float, situation: str | None = None) -> None:
         if state is not self.state:
             log.info("show: %s -> %s", self.state.value, state.value)
+        previous = self.state
         self.audio.stop()  # anything still playing was interrupted
         self.state = state
         self.situation = self.line = None
         if state in (State.IDLE, State.WATCHING):
             self.rig.set_led(self.stance.led)  # also ends any effect still running
             if state is State.WATCHING:
-                lo, hi = self.cfg.extra_gap_s
-                self._next_extra = now + self.rng.uniform(lo, hi)
+                if previous is State.REACT:  # keep the countdown that was running
+                    self._next_extra = max(self._next_extra, now + AFTER_REACT_PAUSE_S)
+                else:
+                    lo, hi = self.cfg.extra_gap_s
+                    self._next_extra = now + self.rng.uniform(lo, hi)
         else:
             self._play(situation or state.value, now)
 

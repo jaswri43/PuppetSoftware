@@ -3,7 +3,8 @@ name: Ulric
 # Named LED colors (RRGGBB). Everything below refers to these by name.
 # Palette from the spec (proposed, not confirmed).
 colors:
-  magic: "7D4CC9"    # purple: Ulric's own magic, his resting color
+  booth: "3A2A14"    # dim warm light: the booth when Ulric is quiet
+  magic: "7D4CC9"    # purple: Ulric's own magic (reserved for spell moments)
   talking: "E0A44A"  # amber: while he talks
   alarm: "E0584A"    # red: alarm
 
@@ -13,15 +14,20 @@ colors:
 # The jaw isn't animated here: it follows the loudness of the line being said.
 # Channels a motion doesn't list keep the current stance's pose.
 #
-# The head can only look up (pull) and drop (release), so the watching pose
-# holds it partly raised (0.3) to leave room to nod.
+# The head only pitches: it can look up (pull) and drop (release), with no
+# turning or side tilt, and the torso is fixed. So the watching pose holds the
+# head partly raised (0.3) to leave room to nod, and idle movement is a slow
+# pitch bob plus arm drift. Keep idle moves big enough to see: on the current
+# placeholder head range, 0.1 is only ~4 degrees of servo turn.
 motions:
-  slump_sway:  # nobody's there: head low, drifting
+  slump_bob:   # nobody's there: head low, bobbing slowly
     loop: true
-    head: [[0, 0.05], [3.0, 0.12], [6.0, 0.05]]
-  sway:        # watching a guest: small breathing movement
+    head: [[0, 0.05], [4.0, 0.25], [8.0, 0.05]]
+  bob:         # watching a guest: slow head bob, arms drifting out of step with it
     loop: true
-    head: [[0, 0.3], [2.0, 0.36], [4.0, 0.3]]
+    head: [[0, 0.25], [3.0, 0.5], [6.0, 0.25]]
+    larm: [[0, 0.2], [2.0, 0.1], [4.5, 0.25], [6.0, 0.2]]
+    rarm: [[0, 0.1], [2.5, 0.25], [4.5, 0.15], [6.0, 0.1]]
   look_up:     # notices someone
     head: [[0, 0.1], [0.5, 0.75], [1.5, 0.7], [2.2, 0.3]]
   lecture:     # wags a hand through a safety tip
@@ -42,7 +48,9 @@ motions:
     head: [[0, 0.3], [0.5, 0.8], [2.6, 0.8], [3.0, 0.6]]
     larm: [[0, 0.0], [0.6, 0.85], [1.0, 0.7], [1.4, 0.9], [1.8, 0.7], [2.2, 0.9], [3.0, 0.8]]
     rarm: [[0, 0.0], [0.6, 0.85], [1.0, 0.9], [1.4, 0.7], [1.8, 0.9], [2.2, 0.7], [3.0, 0.8]]
-  slump:       # the spell failed
+  sigh:        # head drops, then comes back up
+    head: [[0, 0.3], [0.6, 0.05], [1.8, 0.05], [2.4, 0.3]]
+  slump:       # the spell failed (arms fall from the conjure pose)
     head: [[0, 0.6], [0.4, 0.0], [1.6, 0.0], [2.2, 0.3]]
     larm: [[0, 0.8], [0.3, 0.0]]
     rarm: [[0, 0.8], [0.3, 0.0]]
@@ -51,10 +59,10 @@ motions:
 show:
   # Stances: what Ulric does between situations. pose = channel positions
   # (unlisted channels rest at 0), loop = motion repeated on top.
-  idle:     {pose: {head: 0.05}, loop: slump_sway, led: magic}
-  watching: {pose: {head: 0.3}, loop: sway, led: magic}
-  extras: [story, spell]   # picked at random while a guest is waiting
-  extra_gap_s: [4.0, 8.0]  # quiet time before each extra (random in this range)
+  idle:     {pose: {head: 0.05}, loop: slump_bob, led: booth}
+  watching: {pose: {head: 0.3}, loop: bob, led: booth}
+  extras: [story, spell, tip]  # picked at random while a guest is waiting
+  extra_gap_s: [10.0, 15.0]    # quiet time before each extra (random in this range)
   # Gesture -> situation. Reactions start from WATCHING; `interrupts` lists
   # extras they may also cut short. Unlisted gestures (arms_up) are ignored.
   reacts:
@@ -84,21 +92,38 @@ situations:
       - "Oh. More of you."
       - "Don't stare. I was a sorcerer once, you know."
       - "Ah. Fresh riders. Lucky you."
+  # Every visit gets two tips: this one always, then one from `tip`.
   safety:
     motion: lecture
     led: talking
     lines:
       - "Hands, arms, feet and legs stay inside the vehicle. Ask me how I learned."
-      - "Stay seated, back against the seat, until the ride comes to a complete stop. Not that anyone listens to me."
-      - "Secure your hats, phones and anything loose. The ride keeps what it takes. So did I, once."
-      - "If your restraint won't close, tell an attendant. Mine never opens. Nobody cares."
+    then: tip
+  # The other tips. Also an extra, so guests who stay longer hear more of them
+  # (shared rotation: no repeats until all have been said).
+  tip:
+    motion: lecture
+    led: talking
+    lines:
+      - "Stay seated, back against the seat, until the ride comes to a complete stop."
+      - "Secure your hats, phones and anything loose. The ride keeps what it takes."
+      - "If your restraint won't close, tell an attendant. Mine never opens."
+  # The story: beats played in order, one line each. Leaving or getting too
+  # close can cut in between beats. Placeholder until the backstory is final.
   story:
     motion: storytelling
     led: talking
-    lines:
-      - "I was the most feared sorcerer in the land. Then a crow dropped a twig in my morning potion."
-      - "One sip. One twig. Now I'm strings and painted wood."
-      - "This booth is indestructible, they said. I've checked. Daily."
+    lines: ["I was the most feared sorcerer in the land."]
+    then: story_2
+  story_2:
+    motion: nod
+    led: talking
+    lines: ["Then a crow dropped a twig in my morning potion."]
+    then: story_3
+  story_3:
+    motion: sigh
+    led: talking
+    lines: ["One sip. Now I'm strings and painted wood. In an indestructible booth."]
   spell:
     motion: conjure
     fx: RAINBOW

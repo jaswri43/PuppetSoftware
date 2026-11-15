@@ -5,7 +5,7 @@ serial:
 
 output:
   rate_hz: 40           # main loop rate: logic, servo output and the debug window
-  min_change_deg: 2     # skip servo updates smaller than this (returning to rest always sends)
+  min_change_deg: 1     # skip servo updates smaller than this (returning to rest always sends)
   max_speed_dps: 300    # fastest any servo is moved, degrees/second (an MG996R sweeps 180 in ~0.5 s)
   resend_s: 2.0         # re-send every servo angle and the LED color this often, in case the
                         # Arduino discarded a line (it does while the LED strip updates)

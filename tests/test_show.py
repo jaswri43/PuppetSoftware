@@ -28,7 +28,8 @@ show:
   jaw: {channel: jaw, threshold: 0.1}
 situations:
   notice: {led: talk, motion: lift, lines: ["Oh. You."]}
-  safety: {led: talk, lines: ["Hands inside.", "Stay seated.", "Secure hats."]}
+  safety: {led: talk, lines: ["Hands inside.", "Stay seated.", "Secure hats."], then: tip}
+  tip: {led: talk, lines: ["Tip one.", "Tip two."]}
   story: {led: talk, motion: long, lines: ["Once upon a time there was a sorcerer."]}
   spell: {fx: RAINBOW, lines: ["Release me!"], then: spell_fail}
   spell_fail: {fx: FIZZLE, lines: ["Nothing."]}
@@ -125,6 +126,57 @@ def test_leaving_beats_everything(make):
     assert h.show.state is State.FAREWELL
     assert h.show.audio.clip.text == "Bye."  # the safety line was cut, not overlapped
     h.run_until(State.IDLE)
+
+
+def test_safety_gives_a_second_tip(make):
+    h = make()
+    h.event(GUEST_ARRIVED)
+    h.run_until(State.SAFETY)
+    assert h.show.situation == "safety"
+    while h.show.situation == "safety":
+        h.run(0.05)
+    assert h.show.state is State.SAFETY and h.show.situation == "tip"
+
+
+def test_tip_extra_is_only_interrupted_by_leaving(make):
+    h = make(extras=("tip",))
+    h.event(GUEST_ARRIVED)
+    h.run_until(State.TIP)
+    for gesture in (WAVE, TOO_CLOSE):
+        h.event(gesture)
+        assert h.show.state is State.TIP
+    h.event(GUEST_LEFT)
+    assert h.show.state is State.FAREWELL
+
+
+def test_reaction_keeps_the_extra_countdown(make):
+    h = make(extras=("story",))
+    h.event(GUEST_ARRIVED)
+    h.run_until(State.WATCHING)
+    watching_at = h.t
+    h.run(0.5)
+    h.event(WAVE)
+    h.run_until(State.WATCHING)
+    h.run(watching_at + 4.9 - h.t)
+    assert h.show.state is State.WATCHING
+    h.run(0.2)
+    assert h.show.state is State.STORY  # 5 s after watching began, not 5 s after the wave
+
+
+def test_extra_due_during_a_reaction_waits_a_moment(make):
+    h = make(extras=("story",))
+    h.event(GUEST_ARRIVED)
+    h.run_until(State.WATCHING)
+    watching_at = h.t
+    h.run(4.8)
+    h.event(WAVE)  # the story comes due while Ulric is reacting
+    h.run_until(State.WATCHING)
+    back_at = h.t
+    assert back_at > watching_at + 5
+    h.run(2.9)
+    assert h.show.state is State.WATCHING
+    h.run(0.2)
+    assert h.show.state is State.STORY
 
 
 def test_safety_is_only_interrupted_by_leaving(make):

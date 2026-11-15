@@ -405,7 +405,7 @@ def load_vision(path: Path, root: Path) -> VisionConfig:
 
 # Situations the show always plays; extras and reactions name their own.
 REQUIRED_SITUATIONS = ("notice", "safety", "farewell")
-EXTRA_STATES = ("story", "spell")  # show states that can be extras (each plays the situation of the same name)
+EXTRA_STATES = ("story", "spell", "tip")  # show states that can be extras (each plays the situation of the same name)
 GESTURE_EVENTS = (WAVE, ARMS_UP, TOO_CLOSE)
 
 

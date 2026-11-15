@@ -160,33 +160,37 @@ leaves while someone else stays in view, that person takes over without a
 `content/ulric/character.yaml`, so the code holds no character content.
 
 ```
-IDLE ─guest_arrived─► NOTICE ─► SAFETY ─► WATCHING ◄──► STORY / SPELL (random extra every few s)
+IDLE ─guest_arrived─► NOTICE ─► SAFETY ─► WATCHING ◄──► STORY / SPELL / TIP (random extra every 10-15 s)
   ▲                                          │  ▲
   │                               wave, too_close  └─ REACT
   └──── FAREWELL ◄──guest_left── (from any state)
 ```
 
-- **A visit:** Ulric notices the guest, gives one safety tip, then watches.
-  While the guest stays, an extra (a story or a failed escape spell) starts
-  every `extra_gap_s`, never the same extra twice in a row.
+- **A visit:** Ulric notices the guest, gives two safety tips ("hands inside"
+  always, then one of the others), then watches. While the guest stays, an
+  extra (a three-beat story, a failed escape spell, or another tip) starts
+  every `extra_gap_s`, never the same extra twice in a row. A reaction doesn't
+  restart that wait.
 - **Rules from the spec:**
   - The guest leaving beats everything, and a new guest arriving cuts the
     farewell short.
-  - SAFETY is only interrupted by the guest leaving.
+  - SAFETY, and a TIP extra, are only interrupted by the guest leaving.
   - Gestures react from WATCHING. `too_close` may also cut short a story or a
-    spell, but waves are ignored during them.
+    spell, but waves are ignored during extras.
   - There's one audio player, so lines never overlap.
   - `arms_up` is detected but ignored until a reaction is added for it (spec
     section 9).
 - **Situations** are the beats of the show: a line, an optional motion, an LED
   color and an FX, played together. A situation ends when both the line and
-  the motion finish. `then:` chains one situation into the next (spell → spell_fail).
+  the motion finish. `then:` chains one situation into the next (safety → tip,
+  spell → spell_fail, and the story beats). The whole chain counts as one state.
   Lines are picked at random, with no repeats until every line has been used.
 - **Motions** are keyframes per channel (`[seconds, position]`), eased
   between keyframes. Each **stance** (idle, watching) has a pose and a looping
-  motion for when nothing else is happening. The head can only be pulled up or
-  let fall, so the watching pose holds it partly raised (0.3) to leave room for
-  nods.
+  motion for when nothing else is happening. The head only pitches (pulled up
+  or let fall) and the torso is fixed, so idle movement is a slow head bob plus
+  arm drift, and the watching pose holds the head partly raised (0.3) to leave
+  room for nods.
 - **The jaw** follows the loudness of the line being said, sampled every 30 ms.
   Loudness below `jaw.threshold` keeps it shut.
 - **Voice lines:** a line can be just text, which makes it a silent stand-in.

@@ -50,7 +50,7 @@ def test_shipped_jaw_rests_closed(project_root):
         ("content/ulric/character.yaml", "wave: {situation: wave}", "guest_left: {situation: wave}",
          "only gestures can trigger reactions"),
         ("content/ulric/character.yaml", "then: spell_fail", "then: spell", "'then' chain loops back to 'spell'"),
-        ("content/ulric/character.yaml", "extras: [story, spell]", "extras: [story, dance]", "isn't an extra"),
+        ("content/ulric/character.yaml", "extras: [story, spell, tip]", "extras: [story, dance]", "isn't an extra"),
     ],
 )
 def test_bad_config_fails_with_clear_message(project_root, tmp_path, file, old, new, message):

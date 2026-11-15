@@ -18,6 +18,9 @@ camera ─► pose (worker thread) ─► presence ─┐
 
 ## Setup on a new laptop
 
+For a short step-by-step guide to setting up and running the show, see
+[HOW_TO_RUN.md](HOW_TO_RUN.md).
+
 Get the project folder onto the laptop (`git clone`, or copy it), then run
 one script from inside it. Setup is safe to re-run, and it skips anything
 already done.

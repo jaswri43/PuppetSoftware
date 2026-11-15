@@ -51,6 +51,11 @@ def test_shipped_jaw_rests_closed(project_root):
          "only gestures can trigger reactions"),
         ("content/ulric/character.yaml", "then: spell_fail", "then: spell", "'then' chain loops back to 'spell'"),
         ("content/ulric/character.yaml", "extras: [story, spell, tip]", "extras: [story, dance]", "isn't an extra"),
+        ("content/ulric/character.yaml", "left_arm: larm", "left_arm: jaw", "'jaw' follows the audio"),
+        ("content/ulric/character.yaml", "chance: 0.6", "chance: 60", "mimic.chance must be <= 1"),
+        ("content/ulric/character.yaml", "wrist_range_sw: [1.2, -1.0]", "wrist_range_sw: [-1.0, 1.2]",
+         "arm-down value must be larger"),
+        ("content/ulric/character.yaml", "end: mimic_end", "end: mimic_finale", "unknown situation 'mimic_finale'"),
     ],
 )
 def test_bad_config_fails_with_clear_message(project_root, tmp_path, file, old, new, message):

@@ -67,11 +67,29 @@ show:
   # extras they may also cut short. Unlisted gestures (arms_up) are ignored.
   reacts:
     wave: {situation: wave}
-    too_close: {situation: too_close, interrupts: [story, spell]}
+    too_close: {situation: too_close, interrupts: [story, spell, mimic]}
     # arms_up: {situation: ...}   # undecided (spec section 9): add a situation to react
   jaw:
     channel: jaw
     threshold: 0.1   # loudness below this keeps the jaw shut (stops chattering on quiet sounds)
+  # Mimic: Ulric copies the guest's arms. Spec defaults (proposed). Waves are
+  # ignored during it. Delete this block to turn mimic off.
+  mimic:
+    chance: 0.6               # chance per visit
+    wait_s: [5.0, 12.0]       # time watching before it starts (random in this range)
+    duration_s: 15.0          # longest it runs
+    still_s: 4.0              # ends early once the guest's arms are still this long
+    still_threshold_sw: 0.3   # wrist movement, in shoulder widths, that counts as moving
+    mirror: true              # Ulric's left arm copies the guest's right, like a reflection
+    left_arm: larm
+    right_arm: rarm
+    # Guest's wrist height relative to their shoulder, in shoulder widths
+    # (positive = below): first value = Ulric's arm down (0.0), second = fully
+    # raised (1.0). Tune with real guests; kids' arms are shorter.
+    wrist_range_sw: [1.2, -1.0]
+    smoothing_s: 0.15         # smooths out pose jitter (bigger = smoother but laggier)
+    start: mimic_start        # optional line as it begins
+    end: mimic_end            # optional line when it ends
 
 # Situations: one beat of the show. Each plays one of its lines (random, no
 # repeats until all have been used) with an optional motion, led color and
@@ -137,6 +155,16 @@ situations:
     lines:
       - "Nothing. Of course."
       - "Still indestructible. Wonderful."
+  mimic_start:
+    led: talking
+    lines:
+      - "Stop copying me. No, wait. I'll copy YOU."
+      - "Let's see how YOU like it."
+  mimic_end:
+    led: talking
+    lines:
+      - "Boring. Truly boring."
+      - "Enough. My strings are tired."
   wave:
     motion: wave_back
     led: talking

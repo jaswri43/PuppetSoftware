@@ -2,6 +2,7 @@ import random
 from dataclasses import replace
 
 import pytest
+from conftest import make_pose
 
 from puppet.config import load_character
 from puppet.events import ARMS_UP, GUEST_ARRIVED, GUEST_LEFT, TOO_CLOSE, WAVE, Event
@@ -24,8 +25,21 @@ show:
   extra_gap_s: [5.0, 5.0]
   reacts:
     wave: {situation: wave}
-    too_close: {situation: too_close, interrupts: [story, spell]}
+    too_close: {situation: too_close, interrupts: [story, spell, mimic]}
   jaw: {channel: jaw, threshold: 0.1}
+  mimic:
+    chance: 0.0   # tests turn it on with make(mimic=...)
+    wait_s: [5.0, 5.0]
+    duration_s: 15.0
+    still_s: 4.0
+    still_threshold_sw: 0.3
+    mirror: true
+    left_arm: larm
+    right_arm: rarm
+    wrist_range_sw: [1.2, -1.0]
+    smoothing_s: 0.0
+    start: mimic_start
+    end: mimic_end
 situations:
   notice: {led: talk, motion: lift, lines: ["Oh. You."]}
   safety: {led: talk, lines: ["Hands inside.", "Stay seated.", "Secure hats."], then: tip}
@@ -36,6 +50,8 @@ situations:
   wave: {lines: ["Hello."]}
   too_close: {led: talk, fx: FLASH alarm, lines: ["Back up!"]}
   farewell: {lines: ["Bye."]}
+  mimic_start: {lines: ["Copy you."]}
+  mimic_end: {lines: ["Boring."]}
 """
 
 
@@ -56,6 +72,7 @@ class Harness:
         self.show = Show(character, self.rig, AudioPlayer(sound=False), 0.0, random.Random(1))
         self.t = 0.0
         self.states = [self.show.state]
+        self.pose = None  # optional: t -> PoseFrame, fed to the show every tick
 
     def event(self, name):
         self.show.handle(Event(name, self.t), self.t)
@@ -65,6 +82,8 @@ class Harness:
         end = self.t + seconds
         while self.t < end - 1e-9:
             self.t += step
+            if self.pose is not None:
+                self.show.observe(self.pose(self.t), self.t)
             self.show.tick(self.t)
             self.rig.tick()
             self._note()
@@ -281,3 +300,103 @@ def test_lines_cycle_without_repeats(make, character):
     picked = [h.show._pick("safety", lines).text for _ in range(6)]
     assert sorted(picked[:3]) == sorted(picked[3:]) == sorted(ln.text for ln in lines)
     assert picked[2] != picked[3]
+
+
+# ---------------------------------------------------------------- mimic
+
+RAISED = 0.5 - 0.25  # wrist y one shoulder width above the shoulders (make_pose: sw 0.2, shoulders at y 0.5)
+
+
+def mimic_on(character, **changes):
+    return replace(character.show.mimic, chance=1.0, **changes)
+
+
+def guest_raising_right_arm(t):
+    """The guest's right wrist goes up over the shoulder, wiggling so it never counts as still."""
+    return make_pose(t, right_wrist=(0.4 + 0.1 * (int(t * 4) % 2), RAISED))
+
+
+def test_mimic_starts_after_wait_and_mirrors_arms(make, character):
+    h = make(mimic=mimic_on(character), extras=())
+    h.pose = guest_raising_right_arm
+    h.event(GUEST_ARRIVED)
+    h.run_until(State.WATCHING)
+    watching_at = h.t
+    h.run_until(State.MIMIC)
+    assert h.t == pytest.approx(watching_at + 5.0, abs=0.06) and h.show.line == "Copy you."
+    h.run(1.0)
+    # Mirrored: the guest's RIGHT arm drives Ulric's LEFT arm (conftest larm: rest 20, max 150).
+    assert h.backend.state.angles["LARM"] > 100
+    assert h.backend.state.angles["RARM"] == 20
+
+
+def test_mimic_unmirrored(make, character):
+    h = make(mimic=mimic_on(character, mirror=False), extras=())
+    h.pose = guest_raising_right_arm
+    h.event(GUEST_ARRIVED)
+    h.run_until(State.MIMIC)
+    h.run(1.0)
+    assert h.backend.state.angles["RARM"] > 100 and h.backend.state.angles["LARM"] == 20
+
+
+def test_mimic_ends_when_guest_is_still(make, character):
+    h = make(mimic=mimic_on(character), extras=())
+    h.pose = lambda t: make_pose(t)  # arms hanging, not moving
+    h.event(GUEST_ARRIVED)
+    h.run_until(State.MIMIC)
+    started = h.t
+    while h.show.line != "Boring.":
+        h.run(0.05)
+        assert h.show.state is State.MIMIC
+    assert h.t - started == pytest.approx(4.0, abs=0.1)  # still_s
+    h.run_until(State.WATCHING)
+
+
+def test_mimic_ends_after_duration_even_if_moving(make, character):
+    h = make(mimic=mimic_on(character), extras=())
+    h.pose = guest_raising_right_arm
+    h.event(GUEST_ARRIVED)
+    h.run_until(State.MIMIC)
+    started = h.t
+    while h.show.line != "Boring.":
+        h.run(0.05)
+    assert h.t - started == pytest.approx(15.0, abs=0.1)  # duration_s
+
+
+def test_mimic_once_per_visit_and_ignores_waves(make, character):
+    h = make(mimic=mimic_on(character), extras=())
+    h.pose = lambda t: make_pose(t)
+    h.event(GUEST_ARRIVED)
+    h.run_until(State.MIMIC)
+    h.event(WAVE)
+    assert h.show.state is State.MIMIC
+    h.run_until(State.WATCHING)
+    h.run(30.0)
+    assert h.states.count(State.MIMIC) == 1
+    h.event(GUEST_LEFT)
+    h.run_until(State.IDLE)
+    h.event(GUEST_ARRIVED)  # a new visit rolls again
+    h.run_until(State.MIMIC)
+
+
+def test_mimic_interrupted_by_too_close_and_leaving(make, character):
+    h = make(mimic=mimic_on(character), extras=())
+    h.pose = guest_raising_right_arm
+    h.event(GUEST_ARRIVED)
+    h.run_until(State.MIMIC)
+    h.event(TOO_CLOSE)
+    assert h.show.state is State.REACT
+    h.run_until(State.WATCHING)
+    h.run(20.0)
+    assert h.states.count(State.MIMIC) == 1  # interrupted still counts as this visit's mimic
+    h.event(GUEST_LEFT)
+    assert h.show.state is State.FAREWELL
+
+
+def test_no_mimic_when_chance_is_zero(make):
+    h = make(extras=())
+    h.pose = guest_raising_right_arm
+    h.event(GUEST_ARRIVED)
+    h.run_until(State.WATCHING)
+    h.run(30.0)
+    assert State.MIMIC not in h.states

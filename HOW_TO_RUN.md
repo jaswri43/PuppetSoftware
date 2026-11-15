@@ -122,6 +122,7 @@ until he has used them all.
 | Every 10-15 s while the guest stays (never the same extra twice in a row) | STORY | Tells his story in three short beats, in order | Amber | "I was the most feared sorcerer in the land." ... "Then a crow dropped a twig in my morning potion." ... |
 | | SPELL | Both arms up, shaking, then slumps when it fails | Rainbow, then fizzle | "Ancient powers, hear me! Unbind Ulric!" ... "Nothing. Of course." |
 | | TIP | Another safety tip he hasn't given this visit | Amber | "Secure your hats, phones and anything loose." |
+| On about 60% of visits, 5-12 s into watching (once per visit) | MIMIC | Copies the guest's arms like a mirror for up to 15 s; stops early once they hold still for 4 s | Amber while talking | "Stop copying me. No, wait. I'll copy YOU." ... "Boring. Truly boring." |
 | Guest waves | REACT | Waves back grudgingly | Amber | "Waving. How original." |
 | Guest gets too close | REACT | Recoils: head up, arms up | Red flash | "Back up! This is my booth!" |
 | Guest leaves (nobody in view for about 2 s) | FAREWELL | Nods | Amber | "Enjoy the ride. I'll be here. Forever." |
@@ -135,9 +136,9 @@ Whenever he talks, his jaw opens and closes with the line.
 - **Safety tips** (at the start, or as an extra) can only be interrupted by
   the guest leaving.
 - **Waves** only get a reaction while he's watching. They're ignored during
-  extras.
+  extras and mimic.
 - **Getting too close** gets a reaction while he's watching, and also
-  interrupts a story (even between beats) or a spell.
+  interrupts a story (even between beats), a spell or a mimic.
 - **A reaction doesn't reset the 10-15 s wait** for the next extra, so a
   guest who keeps waving can't stop the stories and spells.
 - He never says two lines at once.

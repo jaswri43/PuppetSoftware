@@ -106,6 +106,7 @@ def run(cfg: Config, show_window: bool, sound: bool) -> None:
                         log.info("primary guest switched to #%d", result.guest_id)
                         gestures.reset()  # don't carry one person's motion history over to another
                     guest_id = result.guest_id
+                show.observe(result.primary, now)
                 events = presence.update(result.primary, result.timestamp)
                 events += gestures.update(
                     result.primary, result.timestamp, presence.state is PresenceState.PRESENT

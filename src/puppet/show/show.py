@@ -13,6 +13,12 @@ Rules (spec section 9):
     `interrupts:` (waves are ignored during extras)
   - a reaction doesn't restart the wait for the next extra, so a guest who
     keeps waving can't hold extras off forever
+
+MIMIC (optional, `show.mimic`): on some visits (`chance`), after `wait_s` of
+WATCHING, Ulric copies the guest's arms for up to `duration_s`, ending early
+once their arms have been still for `still_s`. Once per visit. Optional start
+and end situations play a line as it begins and ends. Waves are ignored
+during it; reactions may interrupt it if their `interrupts:` list "mimic".
   - one audio player, so lines never overlap
 
 Each situation plays a line, an optional motion and optional lights together,
@@ -30,7 +36,9 @@ from puppet.config import CharacterConfig, Line, Stance
 from puppet.events import GUEST_ARRIVED, GUEST_LEFT, Event
 from puppet.output.rig import Rig
 from puppet.show.audio import AudioPlayer, Clip, load_clip
+from puppet.show.mimic import MimicTracker
 from puppet.show.motion import sample
+from puppet.vision.pose import PoseFrame
 
 log = logging.getLogger(__name__)
 
@@ -44,6 +52,7 @@ class State(Enum):
     STORY = "story"
     SPELL = "spell"
     TIP = "tip"
+    MIMIC = "mimic"
     FAREWELL = "farewell"
 
 
@@ -55,6 +64,7 @@ AFTER = {
     State.STORY: State.WATCHING,
     State.SPELL: State.WATCHING,
     State.TIP: State.WATCHING,
+    State.MIMIC: State.WATCHING,
     State.FAREWELL: State.IDLE,
 }
 
@@ -83,6 +93,11 @@ class Show:
         self._motion_start = 0.0
         self._next_extra = 0.0
         self._last_extra: str | None = None  # not repeated back to back when there's a choice
+        self.mimic = MimicTracker(self.cfg.mimic) if self.cfg.mimic else None
+        self._mimic_ready = False   # this visit will mimic, and hasn't yet
+        self._mimic_due = 0.0
+        self._mimicking = False     # copying the guest's arms right now
+        self._mimic_start = 0.0
         self._enter(State.IDLE, now)
 
     # ------------------------------------------------------------ inputs
@@ -102,13 +117,29 @@ class Show:
             else:
                 log.debug("ignoring %s during %s", name, self.state.value)
 
+    def observe(self, pose: PoseFrame | None, now: float) -> None:
+        """The primary guest's pose, once per vision frame (used by mimic mode)."""
+        if self._mimicking:
+            self.mimic.observe(pose, now)
+
     def tick(self, now: float) -> None:
         if self.situation is not None and self._situation_done(now):
             then = self.c.situations[self.situation].then
             if then is not None:
                 self._play(then, now)
+            elif self._mimicking:
+                self.situation = self.line = None  # the start line is done; keep mimicking
             else:
                 self._enter(AFTER[self.state], now)
+        elif self._mimicking and self.situation is None and self._mimic_over(now):
+            self._mimicking = False
+            end = self.cfg.mimic.end
+            if end is not None:
+                self._play(end, now)
+            else:
+                self._enter(State.WATCHING, now)
+        elif self.state is State.WATCHING and self._mimic_ready and now >= self._mimic_due:
+            self._enter(State.MIMIC, now)
         elif self.state is State.WATCHING and self.cfg.extras and now >= self._next_extra:
             choices = [x for x in self.cfg.extras if x != self._last_extra] or list(self.cfg.extras)
             self._last_extra = self.rng.choice(choices)
@@ -132,14 +163,31 @@ class Show:
         self.audio.stop()  # anything still playing was interrupted
         self.state = state
         self.situation = self.line = None
+        self._mimicking = False
+        if state is State.IDLE:
+            self._mimic_ready = False
+        elif state is State.NOTICE and self.mimic is not None:
+            self._mimic_ready = self.rng.random() < self.cfg.mimic.chance  # decided once per visit
+
         if state in (State.IDLE, State.WATCHING):
             self.rig.set_led(self.stance.led)  # also ends any effect still running
             if state is State.WATCHING:
-                if previous is State.REACT:  # keep the countdown that was running
+                if previous is State.REACT:  # keep the countdowns that were running
                     self._next_extra = max(self._next_extra, now + AFTER_REACT_PAUSE_S)
+                    self._mimic_due = max(self._mimic_due, now + AFTER_REACT_PAUSE_S)
                 else:
                     lo, hi = self.cfg.extra_gap_s
                     self._next_extra = now + self.rng.uniform(lo, hi)
+                    if self._mimic_ready:
+                        lo, hi = self.cfg.mimic.wait_s
+                        self._mimic_due = now + self.rng.uniform(lo, hi)
+        elif state is State.MIMIC:
+            self._mimic_ready = False  # once per visit
+            self._mimicking = True
+            self._mimic_start = now
+            self.mimic.reset(now)
+            if self.cfg.mimic.start is not None:
+                self._play(self.cfg.mimic.start, now)
         else:
             self._play(situation or state.value, now)
 
@@ -166,6 +214,10 @@ class Show:
         line = self._last_line[name] = bag.pop()
         return line
 
+    def _mimic_over(self, now: float) -> bool:
+        m = self.cfg.mimic
+        return now - self._mimic_start >= m.duration_s or self.mimic.still_for(now) >= m.still_s
+
     def _situation_done(self, now: float) -> bool:
         if self.audio.playing(now):
             return False
@@ -182,6 +234,8 @@ class Show:
         motion = self.c.situations[self.situation].motion if self.situation else None
         if motion is not None:
             targets.update(sample(self.c.motions[motion], now - self._motion_start))
+        if self._mimicking:
+            targets.update(self.mimic.targets)
         level = self.audio.level(now)
         targets[self.cfg.jaw_channel] = level if level >= self.cfg.jaw_threshold else 0.0
         for ch, pos in targets.items():

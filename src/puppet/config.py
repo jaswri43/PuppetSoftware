@@ -181,6 +181,22 @@ class React:
 
 
 @dataclass(frozen=True)
+class MimicConfig:
+    chance: float                          # per visit
+    wait_s: tuple[float, float]            # time watching before it starts
+    duration_s: float                      # longest it runs
+    still_s: float                         # ends after the guest's arms are still this long
+    still_threshold_sw: float              # wrist movement (shoulder widths) that counts as moving
+    mirror: bool                           # Ulric's left arm copies the guest's right, like a mirror
+    left_arm: str                          # Ulric's left-arm channel
+    right_arm: str
+    wrist_range_sw: tuple[float, float]    # wrist below shoulder (shoulder widths) -> arm 0.0, -> arm 1.0
+    smoothing_s: float
+    start: str | None                      # situation played as it begins
+    end: str | None                        # situation played when it ends
+
+
+@dataclass(frozen=True)
 class ShowConfig:
     idle: Stance
     watching: Stance
@@ -189,6 +205,7 @@ class ShowConfig:
     reacts: dict[str, React]  # gesture event -> reaction
     jaw_channel: str
     jaw_threshold: float
+    mimic: MimicConfig | None = None  # None: no mimic mode
 
 
 @dataclass(frozen=True)
@@ -406,6 +423,7 @@ def load_vision(path: Path, root: Path) -> VisionConfig:
 # Situations the show always plays; extras and reactions name their own.
 REQUIRED_SITUATIONS = ("notice", "safety", "farewell")
 EXTRA_STATES = ("story", "spell", "tip")  # show states that can be extras (each plays the situation of the same name)
+INTERRUPTIBLE_STATES = (*EXTRA_STATES, "mimic")  # states a reaction may list in `interrupts`
 GESTURE_EVENTS = (WAVE, ARMS_UP, TOO_CLOSE)
 
 
@@ -544,9 +562,40 @@ def load_character(path: Path, channels: set[str]) -> CharacterConfig:
             raise ConfigError(f"{ew}: only gestures can trigger reactions: {list(GESTURE_EVENTS)}")
         interrupts = tuple(_get(rd, "interrupts", list, ew)) if "interrupts" in rd else ()
         for s in interrupts:
-            if s not in EXTRA_STATES:
-                raise ConfigError(f"{_label(ew, 'interrupts')}: can only interrupt {list(EXTRA_STATES)}, got {s!r}")
+            if s not in INTERRUPTIBLE_STATES:
+                raise ConfigError(f"{_label(ew, 'interrupts')}: can only interrupt {list(INTERRUPTIBLE_STATES)}, got {s!r}")
         reacts[event] = React(situation_ref(_get(rd, "situation", str, ew), _label(ew, "situation")), interrupts)
+
+    def num_pair(dd: dict, key: str, where: str) -> tuple[float, float]:
+        v = _get(dd, key, list, where)
+        if len(v) != 2 or not all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in v):
+            raise ConfigError(f"{_label(where, key)} must be [a, b], got {v!r}")
+        return float(v[0]), float(v[1])
+
+    mimic = None
+    if "mimic" in show_d:
+        md, mw = _sub(show_d, "mimic", shw)
+        wait = num_pair(md, "wait_s", mw)
+        if not 0 <= wait[0] <= wait[1]:
+            raise ConfigError(f"{_label(mw, 'wait_s')} must be [min, max] seconds, got {list(wait)}")
+        wrist = num_pair(md, "wrist_range_sw", mw)
+        if wrist[0] <= wrist[1]:
+            raise ConfigError(f"{_label(mw, 'wrist_range_sw')}: the arm-down value must be larger "
+                              f"(lower on screen) than the arm-up value, got {list(wrist)}")
+        mimic = MimicConfig(
+            chance=_num(md, "chance", mw, 0, 1),
+            wait_s=wait,
+            duration_s=_num(md, "duration_s", mw, lo=0.1),
+            still_s=_num(md, "still_s", mw, lo=0.1),
+            still_threshold_sw=_num(md, "still_threshold_sw", mw, lo=0),
+            mirror=_get(md, "mirror", bool, mw),
+            left_arm=channel_ref(_get(md, "left_arm", str, mw), _label(mw, "left_arm")),
+            right_arm=channel_ref(_get(md, "right_arm", str, mw), _label(mw, "right_arm")),
+            wrist_range_sw=wrist,
+            smoothing_s=_num(md, "smoothing_s", mw, lo=0),
+            start=situation_ref(md["start"], _label(mw, "start")) if "start" in md else None,
+            end=situation_ref(md["end"], _label(mw, "end")) if "end" in md else None,
+        )
 
     return CharacterConfig(
         name=_get(d, "name", str, w),
@@ -561,6 +610,7 @@ def load_character(path: Path, channels: set[str]) -> CharacterConfig:
             reacts=reacts,
             jaw_channel=jaw,
             jaw_threshold=_num(jaw_d, "threshold", jw, 0, 1),
+            mimic=mimic,
         ),
     )
 

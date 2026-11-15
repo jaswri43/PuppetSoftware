@@ -161,6 +161,8 @@ leaves while someone else stays in view, that person takes over without a
 
 ```
 IDLE ─guest_arrived─► NOTICE ─► SAFETY ─► WATCHING ◄──► STORY / SPELL / TIP (random extra every 10-15 s)
+                                             │   ▲
+                                             └───┴──► MIMIC (some visits, once)
   ▲                                          │  ▲
   │                               wave, too_close  └─ REACT
   └──── FAREWELL ◄──guest_left── (from any state)
@@ -180,6 +182,15 @@ IDLE ─guest_arrived─► NOTICE ─► SAFETY ─► WATCHING ◄──► ST
   - There's one audio player, so lines never overlap.
   - `arms_up` is detected but ignored until a reaction is added for it (spec
     section 9).
+- **Mimic** (`show.mimic`, optional): on `chance` of visits, `wait_s` into
+  WATCHING, Ulric copies the guest's arms (mirrored by default, arms only) for
+  up to `duration_s`. It ends early once the guest's wrists have stayed within
+  `still_threshold_sw` for `still_s`, and happens once per visit. Arm position
+  comes from wrist height relative to the shoulder in shoulder widths
+  (`wrist_range_sw`), smoothed by `smoothing_s`. Waves are ignored during it,
+  and `too_close` interrupts it. Optional `start` / `end` situations add a
+  line. The arm mapping needs tuning on the rig (spec: how high the hands lift
+  is still open).
 - **Situations** are the beats of the show: a line, an optional motion, an LED
   color and an FX, played together. A situation ends when both the line and
   the motion finish. `then:` chains one situation into the next (safety → tip,

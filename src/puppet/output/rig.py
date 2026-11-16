@@ -103,6 +103,13 @@ class Rig:
             self._sent[ch] = s.rest
             self._current[ch] = s.rest
 
+    def park(self) -> None:
+        """Shutdown: every servo to rest and the lights off, sent right now."""
+        self.rest_all()
+        self.fx("OFF")
+        self.set_led("000000")
+        self.tick()
+
     def resend_all(self) -> None:
         """Send every servo's angle and the LED color again on the next tick.
 

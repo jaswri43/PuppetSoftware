@@ -168,6 +168,15 @@ def test_rest_all_sends_every_rest_even_if_unchanged(servos, backend):
     assert sent(backend) == ["LEAR:90", "REAR:90", "LARM:20", "RARM:20", "JAW:90"]
 
 
+def test_park_rests_servos_and_turns_lights_off(servos, backend):
+    rig = make_rig(servos, backend)
+    rig.set_led("E0A44A")
+    rig.tick()
+    backend.recent_lines.clear()
+    rig.park()
+    assert sent(backend) == ["LEAR:90", "REAR:90", "LARM:20", "RARM:20", "JAW:90", "FX:OFF", "LED:000000"]
+
+
 # ---------------------------------------------------------------- head: two ear strings
 
 @pytest.mark.parametrize(

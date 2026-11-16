@@ -415,3 +415,20 @@ def test_tilt_lifts_one_ear_and_drops_the_other(make):
     assert h.show.state is State.REACT
     angles = h.backend.state.angles
     assert angles["LEAR"] > 110 and angles["REAR"] > 84  # left ear pulled up, right ear let down
+
+
+def test_perform_plays_a_situation_then_watches(make):
+    h = make()
+    h.show.perform("wave", h.t)  # straight from idle, no guest needed
+    assert h.show.state is State.REACT and h.show.line == "Hello."
+    h.run_until(State.WATCHING)
+    with pytest.raises(KeyError):
+        h.show.perform("nonsense", h.t)
+
+
+def test_reset_goes_straight_to_idle(make):
+    h = make()
+    h.event(GUEST_ARRIVED)
+    h.run_until(State.SAFETY)
+    h.show.reset(h.t)
+    assert h.show.state is State.IDLE and h.show.line is None

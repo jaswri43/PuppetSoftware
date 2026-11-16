@@ -21,7 +21,7 @@ import cv2
 
 from puppet.config import Config, ConfigError, load_config
 from puppet.events import Event
-from puppet.output.backends import Backend, MockBackend, SerialBackend
+from puppet.output.backends import make_backend
 from puppet.output.rig import Rig
 from puppet.show.audio import AudioPlayer
 from puppet.show.show import Show
@@ -53,13 +53,6 @@ def apply_overrides(cfg: Config, args: argparse.Namespace) -> Config:
     if args.port is not None:
         cfg = replace(cfg, hardware=replace(cfg.hardware, serial=replace(cfg.hardware.serial, port=args.port)))
     return cfg
-
-
-def make_backend(cfg: Config) -> Backend:
-    if cfg.app.backend == "serial":
-        s = cfg.hardware.serial
-        return SerialBackend(s.port, s.baud, s.ready_timeout_s, cfg.app.log_dir, cfg.app.recent_lines)
-    return MockBackend(cfg.app.log_dir, cfg.app.recent_lines)
 
 
 def run(cfg: Config, show_window: bool, sound: bool) -> None:
@@ -162,10 +155,7 @@ def run(cfg: Config, show_window: bool, sound: bool) -> None:
         worker.stop()
         show.stop()
         try:  # leave the puppet at rest with the lights off
-            rig.rest_all()
-            rig.fx("OFF")
-            rig.set_led("000000")
-            rig.tick()
+            rig.park()
         except Exception:  # e.g. the USB cable was pulled; still close everything
             log.exception("could not send servos to rest")
         backend.close()

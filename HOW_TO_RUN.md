@@ -51,6 +51,7 @@ Turn on the servo power supply first. Run one tool at a time.
 | Test the lights (and servo jitter) | `.venv\Scripts\python tools\led_test.py` |
 | Move one servo at a time | `.venv\Scripts\python tools\servo_test.py` |
 | Calibrate each servo | `.venv\Scripts\python tools\calibrate.py` |
+| Make Ulric do any action by hand (no camera) | `.venv\Scripts\python tools\puppeteer.py --backend serial` |
 
 **Calibrating:**
 1. Press `1`-`5` to pick a servo.

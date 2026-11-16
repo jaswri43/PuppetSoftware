@@ -32,7 +32,8 @@ content/ulric/     the character: character.yaml (lines, motions, colors, show t
                    and audio/ (voice recordings)
 src/puppet/        the Python app (python -m puppet); see src/puppet/__init__.py for a module map
 firmware/          the Arduino sketch (puppet_muscle.ino)
-tools/             bench tools for the real rig: servo_test, calibrate, led_test,
+tools/             puppeteer (trigger Ulric's actions by hand, no camera),
+                   bench tools for the real rig: servo_test, calibrate, led_test,
                    and download_model (fetches the pose model; setup runs it)
 tests/             automated tests (no hardware or webcam needed)
 scripts/           helpers the .bat files call; you don't run these directly
@@ -386,6 +387,20 @@ break `min <= rest <= max` is refused, because the app wouldn't load. Set rest
 first, then the limits. On exit it prints the `REST_*` lines for the
 sketch. Paste them into `puppet_muscle.ino` and re-upload, so the firmware's
 boot and watchdog rest positions match the YAML.
+
+### Trigger actions by hand (no camera)
+
+```bash
+.venv\Scripts\python tools/puppeteer.py                          # mock, no Arduino needed
+.venv\Scripts\python tools/puppeteer.py --backend serial --port COM3
+```
+
+Type a number or name from its menu and press Enter. **Guest events** (`arrive`,
+`leave`, `wave`, `too_close`) go through the show's normal rules, as if the camera
+saw them. **Situations** play one beat (line, motion, lights) straight away.
+**Motions** play just the movement once, which is handy when tuning
+`character.yaml`. `idle` sends him back to sleep. The random extras are off
+unless you pass `--extras`; mimic mode needs the camera, so it's off.
 
 ### Run it on the rig
 

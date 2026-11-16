@@ -156,6 +156,21 @@ class Show:
         """Shutdown: silence the current line."""
         self.audio.stop()
 
+    # ------------------------------------------------------------ manual control (tools/puppeteer.py)
+
+    def perform(self, situation: str, now: float) -> None:
+        """Play one situation straight away, cutting off whatever is happening.
+
+        It plays the way a reaction does, so Ulric waits in WATCHING afterwards.
+        """
+        if situation not in self.c.situations:
+            raise KeyError(f"no situation called {situation!r}")
+        self._enter(State.REACT, now, situation)
+
+    def reset(self, now: float) -> None:
+        """Go straight back to IDLE (no farewell), cutting off whatever is happening."""
+        self._enter(State.IDLE, now)
+
     # ------------------------------------------------------------ internals
 
     @property

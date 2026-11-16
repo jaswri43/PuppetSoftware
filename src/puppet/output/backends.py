@@ -10,6 +10,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Protocol, Sequence
 
+from puppet.config import Config
 from puppet.output import protocol
 
 log = logging.getLogger("puppet.serial")
@@ -187,3 +188,11 @@ class SerialBackend(_LoggingBackend):
     def close(self) -> None:
         self._serial.close()
         super().close()
+
+
+def make_backend(cfg: Config) -> Backend:
+    """The backend config/app.yaml asks for: the real Arduino (serial) or the mock."""
+    if cfg.app.backend == "serial":
+        s = cfg.hardware.serial
+        return SerialBackend(s.port, s.baud, s.ready_timeout_s, cfg.app.log_dir, cfg.app.recent_lines)
+    return MockBackend(cfg.app.log_dir, cfg.app.recent_lines)

@@ -7,7 +7,7 @@ from puppet.output.protocol import Command, ProtocolError
 @pytest.mark.parametrize(
     "line, expected",
     [
-        ("HEAD:0\n", Command("servo", "HEAD", angle=0)),
+        ("LEAR:0\n", Command("servo", "LEAR", angle=0)),
         ("JAW:180\n", Command("servo", "JAW", angle=180)),
         ("LARM:45", Command("servo", "LARM", angle=45)),
         ("LED:7D4CC9\n", Command("led", "LED", color="7D4CC9")),
@@ -25,10 +25,10 @@ def test_valid_lines(line, expected):
 @pytest.mark.parametrize(
     "line",
     [
-        "", "\n", "HEAD", "HEAD:", "HEAD:181", "HEAD:-1", "HEAD:090", "HEAD:abc", "HEAD:90 ", "HEAD:9.5",
-        "NECK:90", "head:90", "LED:7D4CC", "LED:XYZ123", "LED:7d4cc9", "LED:#7D4CC9",
+        "", "\n", "LEAR", "LEAR:", "LEAR:181", "LEAR:-1", "LEAR:090", "LEAR:abc", "LEAR:90 ", "LEAR:9.5",
+        "HEAD:90", "lear:90", "LED:7D4CC", "LED:XYZ123", "LED:7d4cc9", "LED:#7D4CC9",
         "FX:FLASH", "FX:FLASH 12345", "FX:RAINBOW FF0000", "FX:BOOM", "FX:",
-        "HEAD:90\r\n", "HEAD:90\nJAW:90\n", "FX:OFF 000000", "PING:", "PONG",
+        "LEAR:90\r\n", "LEAR:90\nJAW:90\n", "FX:OFF 000000", "PING:", "PONG",
     ],
 )
 def test_invalid_lines(line):
@@ -53,8 +53,8 @@ def test_builders_produce_valid_newline_terminated_lines():
 @pytest.mark.parametrize(
     "build",
     [
-        lambda: protocol.servo("HEAD", 181),
-        lambda: protocol.servo("HEAD", 90.0),
+        lambda: protocol.servo("LEAR", 181),
+        lambda: protocol.servo("LEAR", 90.0),
         lambda: protocol.servo("NECK", 90),
         lambda: protocol.led("purple"),
         lambda: protocol.fx("FLASH"),

@@ -10,27 +10,54 @@ output:
   resend_s: 2.0         # re-send every servo angle and the LED color this often, in case the
                         # Arduino discarded a line (it does while the LED strip updates)
 
-# Logical channel -> servo. Normalized position 0.0 = rest, 1.0 = full travel
-# (string fully pulled for head/arms, jaw fully open).
+# Servo channel -> servo. Normalized position 0.0 = rest, 1.0 = full travel
+# (string fully pulled for ears/arms, jaw fully open).
 # pos maps linearly from rest toward max (or toward min when invert: true),
 # then clamps to [min, max]. Angles are integer degrees, 0-180.
 #
-# head, larm, rarm: MG996Rs pulling strings on spools (D3, D5, D9). A fourth
-# MG996R is a spare and isn't connected. Working range is about 10-170,
-# calibrated per servo.
+# Values and pins come from the wiring team's bench test sketch. The servos
+# on Ulric's right side are mounted mirrored, so pulling is a LOWER angle:
+# they rest at 180 with invert: true.
 #
-# jaw: SG90-class micro servo inside the head, driving the jaw directly (no
-# spool, no string), on D10. rest is the CLOSED position. If it's mounted so
-# that opening is a lower angle, set invert: true and make rest the max.
+# lear, rear (D9, D10): micro servos on the roof, each pulling a string tied
+# to one of Ulric's ears. 0.0 = slack (head slumped), 1.0 = full pull (head
+# upright, facing straight ahead). Content doesn't move them directly; see
+# head: below.
 #
-# CALIBRATE ME: these are placeholders until the rig is built. Find each
-# MG996R's rest angle with the string slack-but-not-loose, then the safe travel
-# limits. Keep REST_* in firmware/puppet_muscle/puppet_muscle.ino in sync.
+# larm, rarm (D12, D13): MG996Rs pulling strings on spools. 0.0 = hands down,
+# 1.0 = full pull, hands at about eye level. The other two MG996Rs are spares.
+# D13 also drives the Uno's onboard LED, which the bootloader blinks on every
+# reset (including each time the app opens the port), so the right arm may
+# twitch once at startup. Harmless; move it to D5 if it bothers you.
+#
+# jaw (D11): micro servo inside the head, driving the jaw directly (no
+# string). rest is CLOSED (90, as far shut as it goes) and it opens toward
+# lower angles. 45 is its natural full open; 40 (a scream) is the mechanical
+# limit, but every line's loudest moment opens the jaw fully, so the range
+# stops at 45.
+#
+# CHECK: rest and full pull use the servos' end stops (0 / 180). The rest
+# angle is held for the whole idle period, so if a servo buzzes or gets warm
+# at rest, back its rest off a few degrees (tools/calibrate.py). Keep REST_*
+# in firmware/puppet_muscle/puppet_muscle.ino in sync.
 servos:
-  head: {cmd: HEAD, rest: 90, min: 60, max: 130, invert: false}
-  larm: {cmd: LARM, rest: 20, min: 10, max: 150, invert: false}
-  rarm: {cmd: RARM, rest: 20, min: 10, max: 150, invert: false}
-  # CALIBRATE ME (jaw): conservative placeholder, closed at 90 and opening only
-  # 15 degrees. The real range is small and set by the head's geometry; find it
-  # with tools/calibrate.py before running reactions that move the jaw.
-  jaw:  {cmd: JAW,  rest: 90, min: 90, max: 105, invert: false}
+  lear: {cmd: LEAR, rest: 0, min: 0, max: 180, invert: false}
+  rear: {cmd: REAR, rest: 180, min: 0, max: 180, invert: true}
+  larm: {cmd: LARM, rest: 0, min: 0, max: 180, invert: false}
+  rarm: {cmd: RARM, rest: 180, min: 0, max: 180, invert: true}
+  jaw:  {cmd: JAW,  rest: 90, min: 45, max: 90, invert: true}
+
+# The head hangs from the two ear strings. Content animates two virtual
+# channels instead of the ear servos:
+#   head: 0.0 = slumped (both strings slack) to 1.0 = upright, facing forward
+#   tilt: -1.0 to 1.0, 0.0 = level; positive looks toward Ulric's left (his
+#         left ear higher than his right), negative toward his right
+# left ear = head + tilt * tilt_range, right ear = head - tilt * tilt_range.
+# Near either end of travel both ears shift together so the tilt still shows:
+# when he's upright, a tilt keeps one ear at full pull and lets the other
+# drop, so he doesn't slump. A full tilt (1.0) at 0.25 puts the ears 90
+# degrees apart, about the biggest glance in the bench test.
+head:
+  left_ear: lear
+  right_ear: rear
+  tilt_range: 0.25

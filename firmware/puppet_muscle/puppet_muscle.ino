@@ -1,14 +1,16 @@
 // puppet_muscle: the Arduino Uno side of PuppetSoftware.
 //
-// Reads newline-terminated text commands at 115200 baud and drives four
+// Reads newline-terminated text commands at 115200 baud and drives five
 // servos plus a 60-LED WS2812B strip. See src/puppet/output/protocol.py.
 //
-// HEAD, LARM and RARM are MG996Rs pulling strings on spools. JAW is an
-// SG90-class micro servo inside the head that drives the jaw directly (no
-// spool); its rest angle is "closed". A fourth MG996R is a spare and isn't
-// connected.
+// LEAR and REAR are micro servos on the roof, each pulling a string tied to
+// one of the puppet's ears: together they raise and tilt the head (the
+// laptop does the mixing). LARM and RARM are MG996Rs pulling strings on
+// spools. JAW is an SG90-class micro servo inside the head that drives the
+// jaw directly (no spool); its rest angle is "closed". The other two MG996Rs
+// are spares and aren't connected.
 //
-//   HEAD:<0-180>  LARM:<0-180>  RARM:<0-180>  JAW:<0-180>
+//   LEAR:<0-180>  REAR:<0-180>  LARM:<0-180>  RARM:<0-180>  JAW:<0-180>
 //   LED:<RRGGBB>
 //   FX:FIZZLE | FX:RAINBOW | FX:FLASH <RRGGBB> | FX:OFF
 //   PING                     -> PONG
@@ -21,23 +23,28 @@
 #include <FastLED.h>
 
 // ---------------------------------------------------------------- pins
-const uint8_t PIN_HEAD = 3;   // MG996R, head-tilt spool
-const uint8_t PIN_LARM = 5;   // MG996R, left-arm spool
-const uint8_t PIN_RARM = 9;   // MG996R, right-arm spool
-const uint8_t PIN_JAW  = 10;  // SG90 micro servo, direct drive
-const uint8_t PIN_LEDS = 6;
+// Servo pins match the wiring team's bench test sketch.
+const uint8_t PIN_LEAR = 9;   // micro servo, string to the left ear
+const uint8_t PIN_REAR = 10;  // micro servo, string to the right ear (mounted mirrored)
+const uint8_t PIN_JAW  = 11;  // micro servo, direct drive
+const uint8_t PIN_LARM = 12;  // MG996R, left-arm spool
+const uint8_t PIN_RARM = 13;  // MG996R, right-arm spool (mounted mirrored). D13 is
+                              // also the onboard LED, which the bootloader blinks on
+                              // reset, so this arm may twitch once at startup.
+const uint8_t PIN_LEDS = 6;   // WS2812B data, through a 330 ohm resistor
 const uint8_t NUM_LEDS = 60;
-const uint8_t NUM_SERVOS = 4;
+const uint8_t NUM_SERVOS = 5;
 
 // ---------------------------------------------------------------- rest angles
 // Keep in sync with servos.<name>.rest in config/hardware.yaml
 // (tools/calibrate.py prints these lines for you). REST_JAW must be the
 // jaw's closed angle: the jaw starts closed on boot and the watchdog eases it
 // back to closed.
-const uint8_t REST_HEAD = 90;
-const uint8_t REST_LARM = 20;
-const uint8_t REST_RARM = 20;
-const uint8_t REST_JAW  = 90;  // closed
+const uint8_t REST_LEAR = 0;
+const uint8_t REST_REAR = 180;  // mirrored: slack is 180
+const uint8_t REST_LARM = 0;
+const uint8_t REST_RARM = 180;  // mirrored: slack is 180
+const uint8_t REST_JAW  = 90;   // closed
 
 // ---------------------------------------------------------------- timing / limits
 const unsigned long WATCHDOG_MS  = 1500; // no valid line for this long -> ease to rest
@@ -66,9 +73,9 @@ static_assert(SERVO_PULSES_END_US + SHOW_US <= SERVO_FRAME_US,
               "LED strip too long to update between servo frames");
 
 // ---------------------------------------------------------------- servos
-const char* const SERVO_NAMES[NUM_SERVOS] = {"HEAD", "LARM", "RARM", "JAW"};
-const uint8_t SERVO_PINS[NUM_SERVOS] = {PIN_HEAD, PIN_LARM, PIN_RARM, PIN_JAW};
-const uint8_t SERVO_REST[NUM_SERVOS] = {REST_HEAD, REST_LARM, REST_RARM, REST_JAW};
+const char* const SERVO_NAMES[NUM_SERVOS] = {"LEAR", "REAR", "LARM", "RARM", "JAW"};
+const uint8_t SERVO_PINS[NUM_SERVOS] = {PIN_LEAR, PIN_REAR, PIN_LARM, PIN_RARM, PIN_JAW};
+const uint8_t SERVO_REST[NUM_SERVOS] = {REST_LEAR, REST_REAR, REST_LARM, REST_RARM, REST_JAW};
 Servo servos[NUM_SERVOS];
 uint8_t angles[NUM_SERVOS];  // last angle written to each servo
 
@@ -276,7 +283,7 @@ bool inServoGap() {
 // the only caller of show() after setup.
 //
 // Serial bytes that arrive during show() can be lost, and a line with bytes
-// missing can still parse ("HEAD:120\nLARM:45" -> "HEAD:15"). If anything
+// missing can still parse ("LEAR:120\nLARM:45" -> "LEAR:15"). If anything
 // arrived, readSerial() discards the line spanning the gap with ERR; the
 // laptop re-sends servo angles and the LED color periodically.
 void flushLeds() {

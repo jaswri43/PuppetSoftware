@@ -2,7 +2,7 @@
 
 Newline-terminated ASCII lines at 115200 baud:
 
-    HEAD:<0-180>  LARM:<0-180>  RARM:<0-180>  JAW:<0-180>
+    LEAR:<0-180>  REAR:<0-180>  LARM:<0-180>  RARM:<0-180>  JAW:<0-180>
     LED:<RRGGBB>
     FX:FIZZLE | FX:RAINBOW | FX:FLASH <RRGGBB> | FX:OFF
     PING   (Arduino replies PONG; also used as a heartbeat)
@@ -18,7 +18,7 @@ import re
 from dataclasses import dataclass
 
 BAUD = 115200
-SERVO_CMDS = ("HEAD", "LARM", "RARM", "JAW")
+SERVO_CMDS = ("LEAR", "REAR", "LARM", "RARM", "JAW")
 FX_NAMES = ("FIZZLE", "RAINBOW", "FLASH", "OFF")
 FX_WITH_COLOR = ("FLASH",)
 
@@ -38,7 +38,7 @@ class ProtocolError(ValueError):
 @dataclass(frozen=True)
 class Command:
     kind: str                # "servo" | "led" | "fx" | "ping"
-    target: str              # servo cmd (HEAD...), "LED", fx name, or "PING"
+    target: str              # servo cmd (LEAR...), "LED", fx name, or "PING"
     angle: int | None = None
     color: str | None = None
 

@@ -1,6 +1,6 @@
 # Ulric the Unbound: Project Spec
 
-**Last updated: November 9, 2026.** Merged from the mechanical/general, software, and creative chats, with conflicts between them resolved by Jason.
+**Last updated: November 16, 2026.** Merged from the mechanical/general, software, and creative chats, with conflicts between them resolved by Jason.
 
 **How to use this file:** This is the source of truth for every chat in the Puppet Master project. If anything in a chat conflicts with this file, point out the conflict instead of guessing. When a decision changes, update this file and re-upload it.
 
@@ -40,22 +40,22 @@
 
 - **Body:** 3D-printed skeleton, head, and torso (printed). The torso is a fixed stand on its own base, attached to the stage floor; it does not hang or sway.
 - **Measurements (from CAD):** body height 6.125 in; left arm, body to hand tip, 7.264 in; hand-to-hand wingspan 17.586 in; shoulder piece about 4.7 in wide; torso column about 2.9 × 1.8 in; base about 4.0 × 3.0 in. Head approximately 2.8–2.9 in tall, 2.3–2.6 in wide, 3.3 in deep; gap from bottom of head to top of torso about 0.85 in.
-- **Head:** one string, one MG996R. Where the string attaches is a team decision: the current lean is tying it to the head from outside the hat so it's visibly a puppet, rather than threading it through the hat. A hinge with a little play (pin hole printed about 0.3–0.5 mm oversize). Nods forward and looks up only (pitch); no controlled side tilt or turning. The play gives a slight natural wobble and settle.
-- **Arms:** one string per hand, one MG996R each. Loose chain-link joints, so the arms move floppily and are rarely at their full 7.26 in extension. How high the hands can lift, and the arm spool size, will be settled by testing. Strings only pull; gravity lowers the arms. A little weight in the hands helps them fall naturally.
-- **Jaw:** micro servo inside the head (SG90-class, free), no string. Opens under the beard, synced to audio loudness.
+- **Head (changed November 16, 2026):** two strings, one tied to each ear, each pulled by its own micro servo on the roof (this replaces the single MG996R string near the forehead). Both strings slack: head slumped. Both fully pulled: head upright, facing straight ahead (it can't look up past that). Pulling the left ear more than the right makes him look left, and vice versa; the bench test keeps one ear fully pulled and drops the other so he doesn't slump. Any play in the joint gives a slight natural wobble and settle.
+- **Arms:** one string per hand, one MG996R each. Loose chain-link joints, so the arms move floppily and are rarely at their full 7.26 in extension. A full pull puts the hands at about eye level. Strings only pull; gravity lowers the arms. A little weight in the hands helps them fall naturally.
+- **Jaw:** micro servo inside the head (SG90-class, free), no string. Opens under the beard, synced to audio loudness. Closed at 90°; opens toward lower angles (45° natural full open, 62° half, 40° scream).
 - **Strings:** polycord (braided fishing line is the upgrade if stretch is a problem).
-- **Servo speed:** a full sweep takes about 0.5 s. Use a working range of about 10–170°, calibrated per servo.
-- **Spools:** head spool 1 in diameter. Arm spool size to be determined by testing a real arm (options considered: 3 in upright with a slot through the roof, or about 4.5 in flat). The jaw has no spool.
+- **Servo speed:** a full sweep takes about 0.5 s. The wiring team's bench test uses the full 0–180° on the string servos (0 = slack, 180 = full pull; the right-side servos are mounted mirrored, so slack is 180 and full pull is 0). If a servo buzzes or heats at an end, back it off a few degrees.
+- **Spools:** ear spool or horn size for the micro servos to be determined by testing. Arm spool size to be determined by testing a real arm (options considered: 3 in upright with a slot through the roof, or about 4.5 in flat). The jaw has no spool.
 
 ## 6. Electronics and power
 
-- **Servos:** 4× MG996R bought (Deegoo 4-pack); 3 used (head, left arm, right arm), 1 spare. Jaw uses a separate micro servo.
+- **Servos:** 4× MG996R bought (Deegoo 4-pack); 2 used (left arm, right arm), 2 spares. Three micro servos: the jaw and one per ear.
 - **Microcontroller:** Arduino Uno R3, powered by USB from the laptop only.
 - **Power supply:** Henxlco 5V 10A (50W) adapter with a screw-terminal jack adapter. Output not yet verified; its light did not turn on, so measure the output with a multimeter before use.
 - **Power split:** all red (+5V) wires twisted together under the jack adapter's + screw; all ground wires under the − screw, including one wire to an Arduino GND pin. No lever connectors. The capacitor is optional, added only if servos twitch or LEDs glitch.
 - **Rules:** never connect the supply's 5V to the Arduino's 5V pin; servo power never goes through breadboard rails; the breadboard is only for signal wiring (the LED resistor).
 - **Small parts:** from the ELEGOO UNO R3 Super Starter Kit (jumper wires, breadboard, 330 Ω resistor, SG90).
-- **Pins:** head D3, left arm D5, right arm D9, jaw D10, LED data D6 through a 330 Ω resistor.
+- **Pins (from the wiring team's bench test):** left ear D9, right ear D10, jaw D11, left arm D12, right arm D13, LED data D6 through a 330 Ω resistor (the LED pin wasn't in the bench test; D6 is free). D13 is also the onboard LED, which the bootloader blinks on reset, so the right arm may twitch once at startup; move it to D5 if that's a problem.
 
 ## 7. Lights
 
@@ -74,10 +74,11 @@
 ## 9. Software
 
 - **Architecture:** the laptop is the brain (Python, OpenCV, MediaPipe Pose, pyserial, an audio player); the Arduino only executes commands. Flow: camera → pose → presence and gestures → events → show logic → rig → serial.
-- **Hardware config:** three MG996Rs on spools (head, left arm, right arm) plus the jaw as a direct micro servo with no spool; 60 LEDs. `config/hardware.yaml` and the firmware should match this.
+- **Hardware config:** two micro servos pulling the ear strings (left ear, right ear), two MG996Rs on spools (left arm, right arm), and the jaw as a direct micro servo with no spool; 60 LEDs. `config/hardware.yaml` and the firmware should match this.
+- **Head mixing:** content animates `head` (0.0 slumped to 1.0 upright, facing forward) and `tilt` (−1.0 to 1.0, 0.0 level, positive looks toward Ulric's left by raising his left ear); the rig mixes them into the two ear servos (`head.tilt_range` in `config/hardware.yaml` sets how far apart a full tilt moves the ears).
 - **Content outside code:** lines, audio files, colors, motions, and mimic settings in `content/ulric/character.yaml`; vision thresholds in `config/vision.yaml`; servo calibration and serial settings in `config/hardware.yaml`.
 - **Motion:** content uses normalized positions (0.0 rest to 1.0 fully raised); the rig converts them to calibrated angles. The laptop streams servo targets at about 40 Hz.
-- **Serial protocol (115200 baud, newline-terminated):** `HEAD:`, `LARM:`, `RARM:`, `JAW:` with 0–180; `LED:<RRGGBB>`; `FX:FIZZLE`, `FX:RAINBOW`, `FX:FLASH <RRGGBB>`, `FX:OFF`; `PING` → `PONG`. Arduino prints `READY` on boot, replies `ERR <line>` to bad input, clamps angles to 0–180. Watchdog: no command for 1.5 s eases servos to rest and dims LEDs; the laptop heartbeats at least every 0.5 s.
+- **Serial protocol (115200 baud, newline-terminated):** `LEAR:`, `REAR:`, `LARM:`, `RARM:`, `JAW:` with 0–180; `LED:<RRGGBB>`; `FX:FIZZLE`, `FX:RAINBOW`, `FX:FLASH <RRGGBB>`, `FX:OFF`; `PING` → `PONG`. Arduino prints `READY` on boot, replies `ERR <line>` to bad input, clamps angles to 0–180. Watchdog: no command for 1.5 s eases servos to rest and dims LEDs; the laptop heartbeats at least every 0.5 s.
 - **Vision:** MediaPipe Tasks PoseLandmarker (full model, lite fallback), up to 2 people, the person with the widest shoulders is the guest. Gesture distances measured in shoulder widths.
 - **Detections working:** arriving (centered about 1 s), lingering (about 8 s), leaving (no one for about 2 s), wave (3 side-to-side reversals within about 1.5 s), arms up (both wrists above head), too close (shoulders over about 45% of frame width).
 - **Known issue:** moving people confuse which person is the guest; a sticky-tracking fix was written but may not have been run.
@@ -104,15 +105,15 @@
 | LED strip (BTF WS2812B, 1 m) | $7.99 |
 | Wooden dowels | $9.99 |
 | Webcam | $9.99 |
-| Micro servo, Arduino, breadboard, polycord, PLA, laptop | $0 |
+| Micro servo (jaw), Arduino, breadboard, polycord, PLA, laptop | $0 |
 | **Total** | **$61.94** |
 
 Remaining for costume and decor: about $18 before tax (about $12.80 if tax counts toward the $80), minus the cost of the felt already ordered. The older project hub tracker is out of date; use this table.
 
 ## 12. Open decisions
 
-- Arm spool size and how high the hands lift (settle by testing a real arm).
-- Head string attachment point (team decision; leaning toward outside the hat).
+- Ear micro servos: model and whether they add any cost to the budget table.
+- Whether the string servos can rest at their 0°/180° ends without buzzing or heating (test on the rig).
 - Ulric's backstory revisions, voice lines, interactions, and movements (being workshopped).
 - Front window open vs. covered.
 - Final show state map, light palette, and mimic details.

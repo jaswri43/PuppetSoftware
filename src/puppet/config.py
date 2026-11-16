@@ -56,10 +56,37 @@ class ServoConfig:
 
 
 @dataclass(frozen=True)
+class HeadConfig:
+    """The head hangs from two strings, one per ear, each on its own servo.
+
+    Content animates the virtual channels `head` (pitch, 0..1) and `tilt`
+    (-1..1, 0 = level); the rig mixes them into the two ear servos.
+    """
+
+    left_ear: str      # servo channel pulling Ulric's left ear
+    right_ear: str
+    tilt_range: float  # tilt +-1.0 moves the ears this far apart (normalized), each way
+
+
+# Virtual channels content animates when hardware.yaml has a `head:` section.
+HEAD_CHANNEL = "head"
+TILT_CHANNEL = "tilt"   # -1.0..1.0; positive looks toward Ulric's left (left ear higher)
+
+
+@dataclass(frozen=True)
 class HardwareConfig:
     serial: SerialConfig
     output: OutputConfig
     servos: dict[str, ServoConfig]
+    head: HeadConfig | None = None  # None: no ear mixing; content drives servos directly
+
+    @property
+    def channels(self) -> tuple[str, ...]:
+        """Channels content can animate: each servo, except that the ears become head + tilt."""
+        if self.head is None:
+            return tuple(self.servos)
+        ears = (self.head.left_ear, self.head.right_ear)
+        return (*(ch for ch in self.servos if ch not in ears), HEAD_CHANNEL, TILT_CHANNEL)
 
 
 @dataclass(frozen=True)
@@ -337,6 +364,22 @@ def load_hardware(path: Path) -> HardwareConfig:
     if len(set(cmds)) != len(cmds):
         raise ConfigError(f"{svw}: two servos share the same cmd")
 
+    head = None
+    if "head" in d:
+        h, hw = _sub(d, "head", w)
+        ears = []
+        for key in ("left_ear", "right_ear"):
+            ear = _get(h, key, str, hw)
+            if ear not in servos:
+                raise ConfigError(f"{_label(hw, key)}: unknown servo {ear!r}; servos has {sorted(servos)}")
+            ears.append(ear)
+        if ears[0] == ears[1]:
+            raise ConfigError(f"{hw}: left_ear and right_ear must be different servos")
+        for name in (HEAD_CHANNEL, TILT_CHANNEL):
+            if name in servos:
+                raise ConfigError(f"{svw}: {name!r} is the head's mixed channel, so no servo can be named that")
+        head = HeadConfig(ears[0], ears[1], _num(h, "tilt_range", hw, 0, 0.5))
+
     return HardwareConfig(
         serial=SerialConfig(
             port=_get(s, "port", str, sw),
@@ -350,6 +393,7 @@ def load_hardware(path: Path) -> HardwareConfig:
             max_speed_dps=_num(o, "max_speed_dps", ow, lo=1),
         ),
         servos=servos,
+        head=head,
     )
 
 
@@ -453,6 +497,10 @@ def load_character(path: Path, channels: set[str]) -> CharacterConfig:
             raise ConfigError(f"{label}: unknown channel {ch!r}; hardware.yaml has {sorted(channels)}")
         return ch
 
+    def pos_min(ch: str) -> float:
+        """Lowest position a channel takes: tilt goes both ways from level, everything else 0..1."""
+        return -1.0 if ch == TILT_CHANNEL else 0.0
+
     motions_d, mw = _sub(d, "motions", w)
     motions: dict[str, Motion] = {}
     for name, md in motions_d.items():
@@ -473,8 +521,9 @@ def load_character(path: Path, channels: set[str]) -> CharacterConfig:
                         or not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in k)):
                     raise ConfigError(f"{kw}[{i}] must be [seconds, position], got {k!r}")
                 t, pos = float(k[0]), float(k[1])
-                if not 0 <= pos <= 1:
-                    raise ConfigError(f"{kw}[{i}]: position must be 0.0-1.0, got {pos}")
+                lo = pos_min(ch)
+                if not lo <= pos <= 1:
+                    raise ConfigError(f"{kw}[{i}]: position must be {lo:.1f}-1.0, got {pos}")
                 if (i == 0 and t != 0) or (parsed and t < parsed[-1][0]):
                     raise ConfigError(f"{kw}[{i}]: times must start at 0 and never go backwards")
                 parsed.append((t, pos))
@@ -540,7 +589,7 @@ def load_character(path: Path, channels: set[str]) -> CharacterConfig:
     def stance(key: str) -> Stance:
         sd, sdw = _sub(show_d, key, shw)
         pose_d, pw = _sub(sd, "pose", sdw)
-        pose = {channel_ref(ch, _label(pw, str(ch))): _num(pose_d, ch, pw, 0, 1) for ch in pose_d}
+        pose = {channel_ref(ch, _label(pw, str(ch))): _num(pose_d, ch, pw, pos_min(ch), 1) for ch in pose_d}
         loop = motion_ref(sd["loop"], _label(sdw, "loop")) if "loop" in sd else None
         return Stance(pose, loop, color_ref(_get(sd, "led", str, sdw), _label(sdw, "led")))
 
@@ -618,7 +667,7 @@ def load_character(path: Path, channels: set[str]) -> CharacterConfig:
 def update_servo_value(path: Path, servo: str, key: str, value: int) -> HardwareConfig:
     """Set servos.<servo>.<key> in hardware.yaml in place, keeping comments and layout.
 
-    Only handles the one-line `name: {cmd: HEAD, rest: 90, ...}` style the file
+    Only handles the one-line `name: {cmd: LEAR, rest: 90, ...}` style the file
     uses. The result is re-validated; on failure the file is left unchanged.
     """
     original = path.read_bytes().decode("utf-8")  # bytes: keep the file's line endings
@@ -649,5 +698,5 @@ def load_config(root: Path | None = None) -> Config:
     app = load_app(root / "config" / "app.yaml", root)
     hardware = load_hardware(root / "config" / "hardware.yaml")
     vision = load_vision(root / "config" / "vision.yaml", root)
-    character = load_character(root / "content" / app.theme / "character.yaml", set(hardware.servos))
+    character = load_character(root / "content" / app.theme / "character.yaml", set(hardware.channels))
     return Config(root=root, app=app, hardware=hardware, vision=vision, character=character)

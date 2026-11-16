@@ -63,7 +63,8 @@ def run(cfg: Config, show_window: bool, sound: bool) -> None:
     detector = PoseDetector(cfg.vision.pose.model, cfg.vision.pose.num_poses, cfg.vision.pose.min_visibility)
     backend = make_backend(cfg)
     out = cfg.hardware.output
-    rig = Rig(cfg.hardware.servos, backend, out.min_change_deg, max_step_deg=out.max_speed_dps / out.rate_hz)
+    rig = Rig(cfg.hardware.servos, backend, out.min_change_deg, max_step_deg=out.max_speed_dps / out.rate_hz,
+              head=cfg.hardware.head)
     show = Show(cfg.character, rig, AudioPlayer(sound), time.monotonic())
     presence = PresenceTracker(cfg.vision.presence)
     gestures = GestureEngine(cfg.vision.gestures)

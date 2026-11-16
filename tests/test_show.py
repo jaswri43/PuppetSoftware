@@ -16,6 +16,7 @@ name: Test
 colors: {rest: "111111", talk: "222222", alarm: "333333"}
 motions:
   sway: {loop: true, head: [[0, 0.3], [1.0, 0.4], [2.0, 0.3]]}
+  cock: {tilt: [[0, 0.0], [0.5, 1.0], [1.2, 1.0]]}
   lift: {head: [[0, 0.3], [1.0, 1.0]]}
   long: {larm: [[0, 0.0], [5.0, 1.0]]}
 show:
@@ -47,7 +48,7 @@ situations:
   story: {led: talk, motion: long, lines: ["Once upon a time there was a sorcerer."]}
   spell: {fx: RAINBOW, lines: ["Release me!"], then: spell_fail}
   spell_fail: {fx: FIZZLE, lines: ["Nothing."]}
-  wave: {lines: ["Hello."]}
+  wave: {motion: cock, lines: ["Hello."]}
   too_close: {led: talk, fx: FLASH alarm, lines: ["Back up!"]}
   farewell: {lines: ["Bye."]}
   mimic_start: {lines: ["Copy you."]}
@@ -56,19 +57,20 @@ situations:
 
 
 @pytest.fixture
-def character(tmp_path, servos):
+def character(tmp_path, servos, head):
     path = tmp_path / "test" / "character.yaml"
     path.parent.mkdir()
     path.write_text(CHARACTER, encoding="utf-8")
-    return load_character(path, set(servos))
+    channels = set(servos) - {head.left_ear, head.right_ear} | {"head", "tilt"}
+    return load_character(path, channels)
 
 
 class Harness:
     """Drives a Show on a fake clock at 20 ticks/s, recording every state it passes through."""
 
-    def __init__(self, character, servos, log_dir):
+    def __init__(self, character, servos, head, log_dir):
         self.backend = MockBackend(log_dir, recent=100_000)
-        self.rig = Rig(servos, self.backend, min_change_deg=1)
+        self.rig = Rig(servos, self.backend, min_change_deg=1, head=head)
         self.show = Show(character, self.rig, AudioPlayer(sound=False), 0.0, random.Random(1))
         self.t = 0.0
         self.states = [self.show.state]
@@ -103,12 +105,12 @@ class Harness:
 
 
 @pytest.fixture
-def make(character, servos, tmp_path):
+def make(character, servos, head, tmp_path):
     harnesses = []
 
     def make(**show_overrides):
         c = replace(character, show=replace(character.show, **show_overrides)) if show_overrides else character
-        h = Harness(c, servos, tmp_path)
+        h = Harness(c, servos, head, tmp_path)
         harnesses.append(h)
         return h
 
@@ -287,11 +289,12 @@ def test_jaw_moves_only_while_talking(make):
 def test_stance_poses(make):
     h = make()
     h.run(0.5)
-    assert h.backend.state.angles["HEAD"] == 90  # idle pose: head 0.0 = rest
+    assert h.backend.state.angles["LEAR"] == h.backend.state.angles["REAR"] == 90  # idle pose: head 0.0 = rest
     h.event(GUEST_ARRIVED)
     h.run_until(State.WATCHING)
     h.run(0.1)
-    assert 100 <= h.backend.state.angles["HEAD"] <= 106  # watching: 0.3-0.4 of 90..130
+    assert 102 <= h.backend.state.angles["LEAR"] <= 106  # watching: 0.3-0.4 of 90..130
+    assert 74 <= h.backend.state.angles["REAR"] <= 78    # same pitch on the mirrored ear: 0.3-0.4 of 90..50
 
 
 def test_lines_cycle_without_repeats(make, character):
@@ -400,3 +403,15 @@ def test_no_mimic_when_chance_is_zero(make):
     h.run_until(State.WATCHING)
     h.run(30.0)
     assert State.MIMIC not in h.states
+
+
+def test_tilt_lifts_one_ear_and_drops_the_other(make):
+    h = make()
+    h.event(GUEST_ARRIVED)
+    h.run_until(State.WATCHING)
+    h.run(2.0)  # the sway loop is back at head 0.3
+    h.event(WAVE)
+    h.run(0.8)  # the wave's head-cock is holding tilt 1.0 (tilt_range 0.25)
+    assert h.show.state is State.REACT
+    angles = h.backend.state.angles
+    assert angles["LEAR"] > 110 and angles["REAR"] > 84  # left ear pulled up, right ear let down

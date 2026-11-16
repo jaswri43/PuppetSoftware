@@ -9,6 +9,7 @@ import pytest
 from puppet.config import (
     ArmsUpConfig,
     GesturesConfig,
+    HeadConfig,
     PresenceConfig,
     ServoConfig,
     TooCloseConfig,
@@ -83,11 +84,17 @@ def gestures_cfg() -> GesturesConfig:
 @pytest.fixture
 def servos() -> dict[str, ServoConfig]:
     return {
-        "head": ServoConfig("HEAD", rest=90, min=60, max=130),
+        "lear": ServoConfig("LEAR", rest=90, min=60, max=130),
+        "rear": ServoConfig("REAR", rest=90, min=50, max=90, invert=True),  # mounted mirrored
         "larm": ServoConfig("LARM", rest=20, min=10, max=150),
         "rarm": ServoConfig("RARM", rest=20, min=10, max=150),
         "jaw": ServoConfig("JAW", rest=90, min=80, max=120, invert=True),
     }
+
+
+@pytest.fixture
+def head() -> HeadConfig:
+    return HeadConfig(left_ear="lear", right_ear="rear", tilt_range=0.25)
 
 
 @pytest.fixture

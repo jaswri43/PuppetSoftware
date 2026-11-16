@@ -53,11 +53,16 @@ Turn on the servo power supply first. Run one tool at a time.
 | Calibrate each servo | `.venv\Scripts\python tools\calibrate.py` |
 
 **Calibrating:**
-1. Press `1`-`4` to pick a servo.
+1. Press `1`-`5` to pick a servo.
 2. Use the arrow keys to move it.
 3. Find **rest** first and press `r`. Then find the lowest safe angle and press
    `n` (min), then the highest safe angle and press `x` (max).
-   - Head and arms: rest = string slack but not loose.
+   - Ears and arms: rest = string slack but not loose. The shipped values
+     come from the wiring team's bench test (rest 0, or 180 for the mirrored
+     right-side servos). If a servo buzzes or gets warm while resting, move
+     its rest a few degrees off the end.
+   - Ears: set both so the head hangs **level** at rest, and give both the
+     same amount of lift at max, or every nod will also tilt.
    - Jaw: rest = **closed**.
 4. Press `q` to quit. It prints a few `REST_...` lines.
 5. Paste those lines over the matching ones in
@@ -115,16 +120,16 @@ until he has used them all.
 
 | When | Show state | What he does | Lights | Example line |
 |---|---|---|---|---|
-| Nobody there | IDLE | Head hangs low, bobbing slowly | Dim warm | *(silent)* |
-| A guest stands in the middle of the view for about 1 s | NOTICE | Looks up at them | Amber | "Oh. More of you." |
-| Right after noticing | SAFETY | Wags a hand through two tips: "hands inside" every time, then one of the others | Amber | "Hands, arms, feet and legs stay inside the vehicle. Ask me how I learned." |
-| Between everything else | WATCHING | Head partly raised, slowly bobbing up and down, arms drifting | Dim warm | *(silent)* |
+| Nobody there | IDLE | Slumped asleep, head bobbing slowly as he breathes | Dim warm | *(silent)* |
+| A guest stands in the middle of the view for about 1 s | NOTICE | Wakes up, lifts his head to face them, and eyes them suspiciously | Amber | "Oh. More of you." |
+| Right after noticing | SAFETY | Wags a hand, looking at it, through two tips: "hands inside" every time, then one of the others | Amber | "Hands, arms, feet and legs stay inside the vehicle. Ask me how I learned." |
+| Between everything else | WATCHING | Head upright, slowly bobbing and glancing side to side, arms drifting | Dim warm | *(silent)* |
 | Every 10-15 s while the guest stays (never the same extra twice in a row) | STORY | Tells his story in three short beats, in order | Amber | "I was the most feared sorcerer in the land." ... "Then a crow dropped a twig in my morning potion." ... |
 | | SPELL | Both arms up, shaking, then slumps when it fails | Rainbow, then fizzle | "Ancient powers, hear me! Unbind Ulric!" ... "Nothing. Of course." |
 | | TIP | Another safety tip he hasn't given this visit | Amber | "Secure your hats, phones and anything loose." |
 | On about 60% of visits, 5-12 s into watching (once per visit) | MIMIC | Copies the guest's arms like a mirror for up to 15 s; stops early once they hold still for 4 s | Amber while talking | "Stop copying me. No, wait. I'll copy YOU." ... "Boring. Truly boring." |
-| Guest waves | REACT | Waves back grudgingly | Amber | "Waving. How original." |
-| Guest gets too close | REACT | Recoils: head up, arms up | Red flash | "Back up! This is my booth!" |
+| Guest waves | REACT | Waves back grudgingly, glancing at his hand | Amber | "Waving. How original." |
+| Guest gets too close | REACT | Recoils: jerks upright, shakes his head, arms up | Red flash | "Back up! This is my booth!" |
 | Guest leaves (nobody in view for about 2 s) | FAREWELL | Nods | Amber | "Enjoy the ride. I'll be here. Forever." |
 | Guest raises both arms | *(no change)* | Nothing yet: detected but ignored until the team decides on a reaction | | |
 

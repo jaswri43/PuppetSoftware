@@ -43,26 +43,26 @@ def backend(tmp_path, monkeypatch):
 
 def test_waits_for_ready_and_sends_valid_lines(backend):
     assert list(backend.recent_lines) == ["<- READY"]
-    backend.send("HEAD:90\n")
-    backend.send("HEAD:999\n")  # invalid: never written
-    assert backend._serial.written == ["HEAD:90\n"]
+    backend.send("LEAR:90\n")
+    backend.send("LEAR:999\n")  # invalid: never written
+    assert backend._serial.written == ["LEAR:90\n"]
 
 
 def test_heartbeat_only_when_quiet(backend):
-    backend.send("HEAD:90\n")
+    backend.send("LEAR:90\n")
     backend.tick(time.monotonic())
-    assert backend._serial.written == ["HEAD:90\n"]
+    assert backend._serial.written == ["LEAR:90\n"]
     backend.tick(time.monotonic() + SerialBackend.HEARTBEAT_S)
-    assert backend._serial.written == ["HEAD:90\n", "PING\n"]
+    assert backend._serial.written == ["LEAR:90\n", "PING\n"]
     assert "PING" not in backend.recent_lines  # heartbeats stay out of the overlay
 
 
 def test_received_lines_are_shown_and_err_logged(backend, caplog):
-    backend._serial.incoming = b"PONG\r\nERR HEAD:abc\r\npartial"
+    backend._serial.incoming = b"PONG\r\nERR LEAR:abc\r\npartial"
     with caplog.at_level("INFO", logger="puppet.serial"):
-        assert backend.read_lines() == ["PONG", "ERR HEAD:abc"]
-    assert list(backend.recent_lines)[-1] == "<- ERR HEAD:abc"
+        assert backend.read_lines() == ["PONG", "ERR LEAR:abc"]
+    assert list(backend.recent_lines)[-1] == "<- ERR LEAR:abc"
     assert "<- PONG" not in backend.recent_lines
-    assert any(r.levelname == "ERROR" and "ERR HEAD:abc" in r.getMessage() for r in caplog.records)
+    assert any(r.levelname == "ERROR" and "ERR LEAR:abc" in r.getMessage() for r in caplog.records)
     backend._serial.incoming = b"\n"
     assert backend.read_lines() == ["partial"]

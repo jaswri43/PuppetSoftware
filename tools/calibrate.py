@@ -2,7 +2,7 @@
 
     python tools/calibrate.py [--port COM3]
 
-Keys: 1-4 pick a servo, Left/Right nudge 1 degree, Up/Down nudge 5 degrees
+Keys: 1-5 pick a servo, Left/Right nudge 1 degree, Up/Down nudge 5 degrees
 (2 for the jaw, a direct-drive micro servo with a small range and hard stops
 inside the head), r / n / x save the current angle as rest / min / max, q quits.
 Nudging only clamps to 0-180, so you can find the real mechanical limits.

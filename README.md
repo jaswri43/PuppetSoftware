@@ -3,8 +3,9 @@
 Laptop "brain" for a marionette-style animatronic in a ride queue. A webcam
 watches guests; MediaPipe pose detection drives presence tracking and gesture
 classification; events turn into simple text commands sent over USB serial to
-an Arduino that pulls three strings (head, left arm, right arm), opens and
-closes the jaw with a micro servo in the head, and runs a 60-LED WS2812B strip.
+an Arduino that pulls four strings (one on each ear, which raise and tilt the
+head, plus the left and right arms), opens and closes the jaw with a micro
+servo in the head, and runs a 60-LED WS2812B strip.
 
 The show (milestone 2) turns what the camera sees into Ulric's behavior:
 lines through the laptop speakers, keyframed motion, jaw sync and lights. See
@@ -100,6 +101,7 @@ Every command line is validated and logged to the console and
 | Serial port / baud / READY wait | `config/hardware.yaml` | `serial.*` |
 | Loop rate, servo deadband, speed limit, periodic re-send | `config/hardware.yaml` | `output.*` |
 | Servo rest / min / max / direction | `config/hardware.yaml` | `servos.<channel>.*` (**calibrate me**) |
+| Which servos are the ears, how far a full tilt moves them | `config/hardware.yaml` | `head.*` |
 | Camera index or file, resolution, mirror | `config/vision.yaml` | `camera.*` |
 | Model file (full / lite), people tracked, visibility cutoff | `config/vision.yaml` | `pose.*` |
 | Primary-guest matching, dropout grace, switch margin/time, center preference | `config/vision.yaml` | `tracking.*` |
@@ -189,8 +191,9 @@ IDLE ─guest_arrived─► NOTICE ─► SAFETY ─► WATCHING ◄──► ST
   comes from wrist height relative to the shoulder in shoulder widths
   (`wrist_range_sw`), smoothed by `smoothing_s`. Waves are ignored during it,
   and `too_close` interrupts it. Optional `start` / `end` situations add a
-  line. The arm mapping needs tuning on the rig (spec: how high the hands lift
-  is still open).
+  line. A fully pulled arm puts Ulric's hand at about eye level, so the
+  mapping's top end is the guest's wrist at about eye level; tune it with
+  real guests.
 - **Situations** are the beats of the show: a line, an optional motion, an LED
   color and an FX, played together. A situation ends when both the line and
   the motion finish. `then:` chains one situation into the next (safety → tip,
@@ -198,10 +201,13 @@ IDLE ─guest_arrived─► NOTICE ─► SAFETY ─► WATCHING ◄──► ST
   Lines are picked at random, with no repeats until every line has been used.
 - **Motions** are keyframes per channel (`[seconds, position]`), eased
   between keyframes. Each **stance** (idle, watching) has a pose and a looping
-  motion for when nothing else is happening. The head only pitches (pulled up
-  or let fall) and the torso is fixed, so idle movement is a slow head bob plus
-  arm drift, and the watching pose holds the head partly raised (0.3) to leave
-  room for nods.
+  motion for when nothing else is happening. The head hangs from a string on
+  each ear, so content moves it with two channels: `head` (pitch, 0 = hanging
+  to 1 = upright, facing forward) and `tilt` (-1 to 1, 0 = level, positive
+  looks toward Ulric's left by raising his left ear). The torso is fixed.
+  Asleep (idle) he slumps and breathes; awake, the watching pose holds the
+  head nearly upright (0.9) so nods and sighs dip down from there, and he
+  glances toward whichever hand he's moving.
 - **The jaw** follows the loudness of the line being said, sampled every 30 ms.
   Loudness below `jaw.threshold` keeps it shut.
 - **Voice lines:** a line can be just text, which makes it a silent stand-in.
@@ -213,7 +219,7 @@ IDLE ─guest_arrived─► NOTICE ─► SAFETY ─► WATCHING ◄──► ST
 ## Output
 
 - `output/protocol.py` builds and validates the wire format
-  (`HEAD|LARM|RARM|JAW:<0-180>`, `LED:<RRGGBB>`,
+  (`LEAR|REAR|LARM|RARM|JAW:<0-180>`, `LED:<RRGGBB>`,
   `FX:FIZZLE|RAINBOW|FLASH <RRGGBB>|OFF`, `PING`; newline-terminated, 115200 baud).
 - `output/rig.py` maps a normalized position (0 = rest, 1 = full pull) to an
   angle: linear from `rest` toward `max` (or toward `min` with `invert: true`),
@@ -224,6 +230,11 @@ IDLE ─guest_arrived─► NOTICE ─► SAFETY ─► WATCHING ◄──► ST
   servo angle and the LED color again, which repairs any line the firmware
   discarded (see *LEDs and servo jitter*). The LED color isn't re-sent while an
   FX is running, because that would end the effect.
+- The ears aren't set directly. The rig mixes `head` and `tilt` into them
+  (`head.*` in `config/hardware.yaml`): left ear = head + tilt × `tilt_range`,
+  right ear = head − tilt × `tilt_range`. Near either end of travel both ears
+  shift together so a tilt still shows. Each ear then maps to an angle like
+  any other servo, so calibrate them so the head hangs level at rest.
 - `SerialBackend` auto-detects the port, waits for `READY`, and logs everything
   the Arduino sends back (`ERR <line>` as an error). It sends `PING` whenever it
   has been quiet for 0.5 s, so the firmware's 1.5 s watchdog only trips if the
@@ -236,21 +247,30 @@ IDLE ─guest_arrived─► NOTICE ─► SAFETY ─► WATCHING ◄──► ST
 
 | Part | Arduino Uno pin |
 |------|-----------------|
-| Head tilt servo (MG996R, string spool) signal | D3 |
-| Left arm servo (MG996R, string spool) signal | D5 |
-| Right arm servo (MG996R, string spool) signal | D9 |
-| Jaw servo (SG90-class micro servo, direct drive) signal | D10 |
+| Left ear servo (micro servo, string) signal | D9 |
+| Right ear servo (micro servo, string, mounted mirrored) signal | D10 |
+| Jaw servo (micro servo, direct drive) signal | D11 |
+| Left arm servo (MG996R, string spool) signal | D12 |
+| Right arm servo (MG996R, string spool, mounted mirrored) signal | D13 |
 | WS2812B data (60 LEDs) | D6, through a 330 Ω resistor |
 
-- Three MG996Rs pull strings on spools (the head spool is 1 in diameter; the
-  arm spool size isn't decided yet). The fourth MG996R is a spare and isn't
-  connected.
+- Two micro servos on the roof each pull a string tied to one of the
+  puppet's ears. Pulling both lifts the head from slumped to upright (facing
+  forward), and pulling the left ear more than the right makes him look left.
+- Two MG996Rs pull the arm strings on spools. A full pull puts the hands at
+  about eye level. The other two MG996Rs are spares and aren't connected.
+- The servos on Ulric's right side are mounted mirrored: they rest at 180 and
+  pull toward 0 (`invert: true`). All the string servos use the full 0-180
+  range, as in the wiring team's bench test.
+- The right arm is on D13, which is also the Uno's onboard LED. The
+  bootloader blinks it on every reset (including each time the app opens the
+  port), so that arm may twitch once at startup. That's harmless; move it to
+  D5 (and update `PIN_RARM`) if it bothers you.
 - The jaw is an SG90-class micro servo inside the puppet's head that drives the
   jaw directly, with no spool or string. It's still controlled with
-  `JAW:<angle>`. Its rest angle is **closed**, and its range is small and set by
-  the head's geometry, so the shipped values are placeholders until calibrated.
-  If it's mounted so that opening is a lower angle, set `invert: true` and make
-  `rest` the `max` in `config/hardware.yaml`.
+  `JAW:<angle>`. Its rest angle is **closed** (90), and it opens toward lower
+  angles (`invert: true`): 45 is its natural full open and 40 a scream. Each
+  line's loudest moment opens the jaw fully, so the range stops at 45.
 
 - The Uno is powered by the laptop's USB cable.
 - The LED strip's 5V and GND come from the **servo supply**, not the Arduino.
@@ -292,8 +312,8 @@ in the version dropdown) from the Library Manager, open the sketch, select
 *Arduino Uno* and its port, and click Upload.
 
 To check it by hand, open a serial monitor at 115200 baud with "Newline" line
-endings. You should see `READY`. `PING` replies `PONG`, `HEAD:120` moves the
-head, and `HEAD:abc` replies `ERR HEAD:abc`. After 1.5 s without a valid line it
+endings. You should see `READY`. `PING` replies `PONG`, `LEAR:120` moves the
+left ear, and `LEAR:abc` replies `ERR LEAR:abc`. After 1.5 s without a valid line it
 prints `WATCHDOG`, eases every servo back to rest and dims the LEDs, and it
 recovers as soon as a valid line arrives.
 
@@ -324,14 +344,14 @@ the servo pulses with interrupts. FastLED turns interrupts off while it writes
 the strip (about 1.8 ms for 60 LEDs). The firmware works around the two
 problems that causes:
 
-- **Stretched servo pulses (twitching).** The Servo library pulses the four
-  servos one after another in the first ~10 ms of every 20 ms frame. The
+- **Stretched servo pulses (twitching).** The Servo library pulses the five
+  servos one after another in the first ~12.5 ms of every 20 ms frame. The
   firmware only updates the strip in the quiet part after that, so an update
   can't overlap a pulse. LED updates may run up to 20 ms late, which isn't
   visible.
 - **Lost serial bytes.** Bytes that arrive during an update can be lost, and a
-  line with bytes missing can still look valid (`HEAD:120` + `LARM:45` could
-  arrive as `HEAD:15`). If anything arrived during an update, the firmware
+  line with bytes missing can still look valid (`LEAR:120` + `LARM:45` could
+  arrive as `LEAR:15`). If anything arrived during an update, the firmware
   discards the line that spans the gap and replies `ERR <line>`, so a few
   `ARDUINO REJECTED A LINE` errors in the log while effects run are expected.
   The app re-sends every servo angle and the LED color every `resend_s`, so a
@@ -341,7 +361,7 @@ problems that causes:
 If a servo still twitches during the jitter test, the cause is probably
 power or grounding, not the LEDs. Check the shared ground and the supply.
 
-In `calibrate.py`, `1`-`4` pick a servo, Left/Right nudge it 1°, Up/Down nudge
+In `calibrate.py`, `1`-`5` pick a servo, Left/Right nudge it 1°, Up/Down nudge
 5° (2° for the jaw, so it isn't driven hard into the head's stops), and `r` / `n` / `x` save the current angle as that servo's rest / min / max.
 Only that number changes in the file, so comments are kept. A save that would
 break `min <= rest <= max` is refused, because the app wouldn't load. Set rest
@@ -369,6 +389,6 @@ so the app waits up to `serial.ready_timeout_s` for `READY` before starting.
 The tests use synthetic poses and a fake clock with explicit timestamps, and
 don't need a webcam, speakers or hardware. They cover presence, primary-guest
 tracking, all three gestures, the show's states and interruption rules, motion
-and audio envelopes, rig mapping/clamping/speed limit/send-on-change, the
+and audio envelopes, rig mapping/clamping/speed limit/send-on-change/ear mixing, the
 protocol, config validation and editing, and the serial backend (against a
 fake port).

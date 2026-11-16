@@ -33,8 +33,8 @@ content/ulric/     the character: character.yaml (lines, motions, colors, show t
 src/puppet/        the Python app (python -m puppet); see src/puppet/__init__.py for a module map
 firmware/          the Arduino sketch (puppet_muscle.ino)
 tools/             puppeteer (trigger Ulric's actions by hand, no camera),
-                   bench tools for the real rig: servo_test, calibrate, led_test,
-                   and download_model (fetches the pose model; setup runs it)
+                   bench tools for the real rig: servo_test, servo_sliders,
+                   calibrate, led_test, and download_model (fetches the pose model; setup runs it)
 tests/             automated tests (no hardware or webcam needed)
 scripts/           helpers the .bat files call; you don't run these directly
 setup.* run.* upload_firmware.*   the scripts you run (.bat on Windows, .sh on Mac/Linux)
@@ -343,11 +343,16 @@ tools with the project's Python (on a Mac, `.venv/bin/python` instead):
 
 ```bash
 .venv\Scripts\python tools/servo_test.py   # pick a servo; sweep it slowly or send single angles
+.venv\Scripts\python tools/servo_sliders.py # a window with a slider for each servo
 .venv\Scripts\python tools/calibrate.py    # find rest / min / max and save them to config/hardware.yaml
 .venv\Scripts\python tools/led_test.py     # solid colors, each FX, and the servo jitter test
 ```
 
-All three accept `--port COM3`. All three send every servo to rest on start and on exit.
+All of them accept `--port COM3`, and all of them send every servo to rest on start and on exit.
+
+`servo_sliders.py` keeps each slider within that servo's min / max from
+`hardware.yaml`. Untick *Limit to configured range* to reach the full 0-180.
+Click a slider and use the arrow keys to nudge it 1°.
 
 `led_test.py` sets a solid color (RRGGBB or a color name from the character,
 e.g. `magic`) and runs `FIZZLE`, `RAINBOW`, `FLASH` and `OFF`. If red and green

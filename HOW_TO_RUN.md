@@ -15,7 +15,7 @@ double-click the `.bat` files.
 1. Copy this project folder onto the laptop (or `git clone` it).
 2. Run:
    ```
-   setup.bat -Firmware
+   .\setup.bat -Firmware
    ```
 3. Wait for **"Setup complete."** This takes a few minutes the first time.
 
@@ -182,7 +182,7 @@ mistake, the show won't start and the message says which file and setting to fix
 
 | Problem | Try |
 |---|---|
-| "Not set up yet" | Run `setup.bat` |
+| "Not set up yet" | Run `.\setup.bat` |
 | Arduino not found | Check the USB cable; close other programs using it; pass `--port` |
 | Servos don't move but the window shows commands | Is the servo power supply on? Is its ground wired to the Arduino's GND? |
 | A servo twitches | Check power and ground wiring first |

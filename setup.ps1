@@ -108,4 +108,4 @@ Write-Host "`nSetup complete." -ForegroundColor Green
 Write-Host "  run.bat                       start the show (webcam, mock backend)"
 Write-Host "  run.bat --backend serial      start it on the real rig"
 if ($Firmware) { Write-Host "  upload_firmware.bat           flash the Arduino (close run.bat first)" }
-else { Write-Host "  setup.bat -Firmware           also set up the Arduino toolchain" }
+else { Write-Host "  .\setup.bat -Firmware         also set up the Arduino toolchain" }

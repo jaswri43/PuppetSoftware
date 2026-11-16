@@ -17,7 +17,7 @@ $env:Path = [Environment]::GetEnvironmentVariable("Path", "Machine") + ";" +
             [Environment]::GetEnvironmentVariable("Path", "User")
 
 if (-not (Get-Command arduino-cli -ErrorAction SilentlyContinue)) {
-    Write-Host "arduino-cli not found. Run: setup.bat -Firmware" -ForegroundColor Red; exit 1
+    Write-Host "arduino-cli not found. Run: .\setup.bat -Firmware" -ForegroundColor Red; exit 1
 }
 if (-not $Port) {
     $Port = & .venv\Scripts\python.exe -c "from puppet.output.backends import find_arduino_port; print(find_arduino_port() or '')"

@@ -29,7 +29,7 @@ already done.
 | | Windows | macOS / Linux |
 |---|---|---|
 | Software only | double-click `setup.bat` | `./setup.sh` |
-| Software + Arduino toolchain | `setup.bat -Firmware` | `./setup.sh --firmware` |
+| Software + Arduino toolchain | `.\setup.bat -Firmware` | `./setup.sh --firmware` |
 | Flash the Arduino | `upload_firmware.bat` | `./upload_firmware.sh` |
 | Start the show | `run.bat` | `./run.sh` |
 
@@ -292,7 +292,7 @@ The sketch is `firmware/puppet_muscle/puppet_muscle.ino`. It needs the **Servo**
 library and **FastLED 3.9.x**. FastLED 3.10 adds a Timer1 interrupt that
 clashes with Servo, so the sketch won't link with it.
 
-The easy way: run `setup.bat -Firmware` once (`./setup.sh --firmware` on a Mac),
+The easy way: run `.\setup.bat -Firmware` once (`./setup.sh --firmware` on a Mac),
 then `upload_firmware.bat` (`./upload_firmware.sh`) whenever you need to flash.
 It finds the Uno's port; pass `-Port COM3` (or the port as an argument on a Mac)
 if it picks the wrong one.

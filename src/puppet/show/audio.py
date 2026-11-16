@@ -86,13 +86,15 @@ def stand_in(text: str) -> Clip:
     duration = 0.4 + len(text.split()) / WORDS_PER_S
     rng = random.Random(text)  # same text, same jaw motion
     n = int(duration / ENVELOPE_STEP_S)
-    per_syllable = SYLLABLE_S / ENVELOPE_STEP_S
+    steps = round(SYLLABLE_S / ENVELOPE_STEP_S)  # envelope steps per syllable
     levels, peak = [], 0.0
     for i in range(n):
-        phase = (i % per_syllable) / per_syllable
-        if phase < 1 / per_syllable:
-            peak = rng.uniform(0.4, 1.0)
-        levels.append(peak * (1 - abs(2 * phase - 1)) if i < n - 3 else 0.0)  # close at the end
+        step = i % steps
+        if step == 0:
+            peak = rng.uniform(0.4, 1.0)  # each syllable opens the jaw a random amount
+        # Triangle: closed -> open to `peak` halfway through the syllable -> closed.
+        triangle = 1 - abs(2 * step / steps - 1)
+        levels.append(peak * triangle if i < n - 3 else 0.0)  # mouth shut for the last few steps
     return Clip(text, duration, np.array(levels, np.float32))
 
 

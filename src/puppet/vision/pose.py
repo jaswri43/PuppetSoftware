@@ -115,6 +115,8 @@ class PrimaryTracker:
         self._next_id = 1
 
     def score(self, pose: PoseFrame) -> float:
+        """Bigger = more likely the guest: close to the camera (wide shoulders) and near the center."""
+        # 0 at center_x, 1 at half a frame width away (or more).
         off_center = min(1.0, abs(pose.shoulder_mid[0] - self.center_x) / 0.5)
         return pose.shoulder_width * (1.0 - self.cfg.center_weight * off_center)
 
@@ -211,7 +213,6 @@ class PoseDetector:
 
 @dataclass(frozen=True)
 class VisionResult:
-    seq: int
     timestamp: float
     frame: np.ndarray            # BGR, unmirrored
     poses: list[PoseFrame]
@@ -249,7 +250,6 @@ class VisionWorker(threading.Thread):
         self.fps = 0.0
 
     def run(self) -> None:
-        seq = 0
         pace_origin: tuple[float, float] | None = None  # (wall, video ts)
         last_wall = None
         try:
@@ -266,8 +266,7 @@ class VisionWorker(threading.Thread):
                         pace_origin = (now, ts)
                 poses = self._detector.detect(frame, ts)
                 primary = self._tracker.update(poses, ts)
-                result = VisionResult(seq, ts, frame, poses, primary, self._tracker.guest_id)
-                seq += 1
+                result = VisionResult(ts, frame, poses, primary, self._tracker.guest_id)
                 with self._lock:
                     if len(self._pending) == self._pending.maxlen:
                         log.warning("vision results piling up; dropping oldest")

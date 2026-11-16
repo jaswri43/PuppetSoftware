@@ -10,13 +10,10 @@ LEDs turn off and all servos go to rest on exit (including Ctrl+C).
 
 from __future__ import annotations
 
-import argparse
-import logging
 import sys
 
-from _bench import Bench, port_arg
+from _bench import Bench, ask_int, run_tool
 
-from puppet.config import ConfigError
 from puppet.output import protocol
 
 
@@ -33,16 +30,6 @@ def ask_color(bench: Bench, prompt: str) -> str | None:
             return protocol.normalize_color(raw)
         except protocol.ProtocolError as e:
             print(f"  {e}")
-
-
-def ask_int(prompt: str, default: int, lo: int = 0, hi: int = 180) -> int:
-    while True:
-        raw = input(f"{prompt} [{default}]: ").strip()
-        if not raw:
-            return default
-        if raw.isdigit() and lo <= int(raw) <= hi:
-            return int(raw)
-        print(f"  must be a whole number {lo}-{hi}")
 
 
 def jitter_test(bench: Bench) -> None:
@@ -86,29 +73,11 @@ def menu(bench: Bench) -> None:
             jitter_test(bench)
 
 
-def main() -> int:
-    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    port_arg(p)
-    args = p.parse_args()
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)-7s %(name)s: %(message)s")
-    try:
-        bench = Bench(args.port)
-    except (ConfigError, RuntimeError, OSError) as e:  # OSError covers serial.SerialException
-        print(f"error: {e}", file=sys.stderr)
-        return 1
-    try:
-        menu(bench)
-    except (KeyboardInterrupt, EOFError):
-        print()
-    finally:
-        print("turning LEDs off and sending servos to rest")
-        try:
-            bench.send_line(protocol.fx("OFF"))
-            bench.send_line(protocol.led("000000"))
-        finally:
-            bench.close()
-    return 0
+def lights_off(bench: Bench) -> None:
+    print("turning LEDs off")
+    bench.send_line(protocol.fx("OFF"))
+    bench.send_line(protocol.led("000000"))
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(run_tool(__doc__.splitlines()[0], menu, on_exit=lights_off))

@@ -7,34 +7,16 @@ All servos go to rest on start and on exit (including Ctrl+C).
 
 from __future__ import annotations
 
-import argparse
 import itertools
-import logging
 import sys
 import time
 
-from _bench import Bench, port_arg
-
-from puppet.config import ConfigError
+from _bench import Bench, ask_int, run_tool
 
 # Default sweep speed, degrees per second. The jaw is a direct-drive micro
 # servo with hard stops inside the head, so it defaults to a gentler sweep.
 DEFAULT_SPEED = 30
 SPEED_BY_CHANNEL = {"jaw": 10}
-
-def ask_int(prompt: str, default: int, lo: int = 0, hi: int = 180) -> int:
-    while True:
-        raw = input(f"{prompt} [{default}]: ").strip()
-        if not raw:
-            return default
-        try:
-            value = int(raw)
-        except ValueError:
-            print("  enter a whole number")
-            continue
-        if lo <= value <= hi:
-            return value
-        print(f"  must be {lo}-{hi}")
 
 
 def warn_limits(bench: Bench, channel: str, *angles: int) -> None:
@@ -49,6 +31,7 @@ def sweep(bench: Bench, channel: str) -> None:
     b = ask_int("to angle", s.max)
     speed = ask_int("speed, degrees per second", SPEED_BY_CHANNEL.get(channel, DEFAULT_SPEED), lo=1, hi=360)
     warn_limits(bench, channel, a, b)
+    # One full there-and-back cycle, one degree at a time (just [a] if a == b).
     step = 1 if b >= a else -1
     path = list(range(a, b, step)) + list(range(b, a, -step)) or [a]
     print(f"sweeping {channel} {a} <-> {b}; Ctrl+C to stop")
@@ -95,25 +78,5 @@ def menu(bench: Bench) -> None:
             single(bench, channel)
 
 
-def main() -> int:
-    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    port_arg(p)
-    args = p.parse_args()
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)-7s %(name)s: %(message)s")
-    try:
-        bench = Bench(args.port)
-    except (ConfigError, RuntimeError, OSError) as e:  # OSError covers serial.SerialException
-        print(f"error: {e}", file=sys.stderr)
-        return 1
-    try:
-        menu(bench)
-    except (KeyboardInterrupt, EOFError):
-        print()
-    finally:
-        print("sending servos to rest")
-        bench.close()
-    return 0
-
-
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(run_tool(__doc__.splitlines()[0], menu))

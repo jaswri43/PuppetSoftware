@@ -17,7 +17,6 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-BAUD = 115200
 SERVO_CMDS = ("LEAR", "REAR", "LARM", "RARM", "JAW")
 FX_NAMES = ("FIZZLE", "RAINBOW", "FLASH", "OFF")
 FX_WITH_COLOR = ("FLASH",)

@@ -11,7 +11,9 @@ param([switch]$Firmware)
 # Native commands are checked by exit code; with "Stop", Windows PowerShell 5.1
 # would treat any stderr output (pip warnings) as fatal.
 $ErrorActionPreference = "Continue"
-Set-Location $PSScriptRoot
+# This script lives in scripts\; everything below runs from the project folder above it.
+$Root = Split-Path $PSScriptRoot -Parent
+Set-Location $Root
 
 function Step($msg) { Write-Host "`n== $msg" -ForegroundColor Cyan }
 function Fail($msg) { Write-Host "`nSETUP FAILED: $msg" -ForegroundColor Red; exit 1 }
@@ -55,7 +57,7 @@ if (-not $py) {
 Write-Host "using $py"
 
 Step "Virtual environment (.venv)"
-$venvPy = Join-Path $PSScriptRoot ".venv\Scripts\python.exe"
+$venvPy = Join-Path $Root ".venv\Scripts\python.exe"
 if (-not (Test-Path $venvPy)) { Run $py @("-m", "venv", ".venv") } else { Write-Host "already exists" }
 
 Step "Python packages"
@@ -67,7 +69,7 @@ $probe = Join-Path $env:TEMP "puppet_pip_probe"
 & $venvPy -m pip download pip --no-deps --quiet -d $probe 2>$null
 if ($LASTEXITCODE -ne 0) {
     Write-Host "pip couldn't verify the connection; retrying with the certificates Windows trusts..."
-    $pem = Join-Path $PSScriptRoot ".venv\windows_roots.pem"
+    $pem = Join-Path $Root ".venv\windows_roots.pem"
     $sb = New-Object System.Text.StringBuilder
     foreach ($c in Get-ChildItem Cert:\LocalMachine\Root, Cert:\CurrentUser\Root) {
         [void]$sb.AppendLine("-----BEGIN CERTIFICATE-----")

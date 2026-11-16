@@ -12,14 +12,13 @@ All servos go to rest on start and on exit.
 
 from __future__ import annotations
 
-import argparse
 import logging
 import os
 import sys
 from dataclasses import replace
 from pathlib import Path
 
-from _bench import Bench, port_arg
+from _bench import Bench, run_tool
 
 from puppet.config import ConfigError, update_servo_value
 
@@ -28,6 +27,8 @@ SMALL_STEP, LARGE_STEP = 1, 5
 STEPS_BY_CHANNEL = {"jaw": (1, 2)}
 SAVE_KEYS = {"r": "rest", "n": "min", "x": "max"}
 
+# read_key() returns one keypress without waiting for Enter. Windows and
+# macOS/Linux need different code for that.
 if os.name == "nt":
     import msvcrt
 
@@ -92,7 +93,8 @@ def save(bench: Bench, path: Path, name: str, key: str, angle: int) -> str:
 
 
 def run(bench: Bench) -> None:
-    path = bench.cfg.root / "config" / "hardware.yaml"
+    """The key loop: redraw the screen, wait for a key, act on it."""
+    path =bench.cfg.root / "config" / "hardware.yaml"
     names = list(bench.servos)
     angles = {name: s.rest for name, s in bench.servos.items()}  # Bench sent everything to rest
     selected = names[0]
@@ -115,29 +117,14 @@ def run(bench: Bench) -> None:
             message = save(bench, path, selected, SAVE_KEYS[key], angles[selected])
 
 
-def main() -> int:
-    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    port_arg(p)
-    args = p.parse_args()
-    logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
-    os.system("")  # turns on ANSI escape handling in Windows consoles
-    try:
-        bench = Bench(args.port)
-    except (ConfigError, RuntimeError, OSError) as e:  # OSError covers serial.SerialException
-        print(f"error: {e}", file=sys.stderr)
-        return 1
-    try:
-        run(bench)
-    except KeyboardInterrupt:
-        pass
-    finally:
-        print("\nsending servos to rest")
-        bench.close()
+def print_firmware_rests(bench: Bench) -> None:
+    """The firmware keeps its own copy of the rest angles (used on boot and by its watchdog)."""
     print("\nRest angles for firmware/puppet_muscle/puppet_muscle.ino (re-upload after changing):")
     for s in bench.servos.values():
         print(f"const uint8_t {'REST_' + s.cmd:<9} = {s.rest};")
-    return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    os.system("")  # turns on ANSI escape handling (used to clear the screen) in Windows consoles
+    # WARNING level: logging every serial line at INFO would scroll the screen away.
+    sys.exit(run_tool(__doc__.splitlines()[0], run, on_exit=print_firmware_rests, log_level=logging.WARNING))

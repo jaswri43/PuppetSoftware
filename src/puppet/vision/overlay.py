@@ -60,6 +60,13 @@ class Overlay:
         self.mirror = vision.camera.mirror_display
         self.show_metrics = True
 
+    def show(self, d: OverlayData) -> bool:
+        """Draw one frame in the window and handle a keypress. False = the user quit or closed it."""
+        cv2.imshow(WINDOW_NAME, self.render(d))
+        if not self.handle_key(cv2.waitKey(1)):
+            return False
+        return cv2.getWindowProperty(WINDOW_NAME, cv2.WND_PROP_VISIBLE) >= 1
+
     def handle_key(self, key: int) -> bool:
         """Returns False when the user asked to quit."""
         key &= 0xFF

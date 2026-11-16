@@ -3,7 +3,9 @@
 Data flows one way:
   camera -> pose (worker thread) -> presence + gestures -> events
          -> show (lines, motion, lights) -> rig -> backend
-The main thread runs a fixed-rate loop for logic, output and the cv2 window.
+The camera and pose detection run on a background thread (VisionWorker). The
+main thread runs a fixed-rate loop for everything else: events, the show,
+servo output and the debug window.
 """
 
 from __future__ import annotations
@@ -15,6 +17,8 @@ import time
 from collections import deque
 from dataclasses import replace
 
+import cv2
+
 from puppet.config import Config, ConfigError, load_config
 from puppet.events import Event
 from puppet.output.backends import Backend, MockBackend, SerialBackend
@@ -23,6 +27,7 @@ from puppet.show.audio import AudioPlayer
 from puppet.show.show import Show
 from puppet.vision.camera import Camera
 from puppet.vision.gestures import GestureEngine
+from puppet.vision.overlay import WINDOW_NAME, Overlay, OverlayData
 from puppet.vision.pose import PoseDetector, PrimaryTracker, VisionWorker
 from puppet.vision.presence import PresenceState, PresenceTracker
 
@@ -58,6 +63,7 @@ def make_backend(cfg: Config) -> Backend:
 
 
 def run(cfg: Config, show_window: bool, sound: bool) -> None:
+    # ---- build every part of the pipeline (see the module docstring)
     cam_cfg = cfg.vision.camera
     camera = Camera(cam_cfg.source, cam_cfg.width, cam_cfg.height)
     detector = PoseDetector(cfg.vision.pose.model, cfg.vision.pose.num_poses, cfg.vision.pose.min_visibility)
@@ -68,14 +74,10 @@ def run(cfg: Config, show_window: bool, sound: bool) -> None:
     show = Show(cfg.character, rig, AudioPlayer(sound), time.monotonic())
     presence = PresenceTracker(cfg.vision.presence)
     gestures = GestureEngine(cfg.vision.gestures)
-    recent_events: deque[tuple[Event, float]] = deque(maxlen=20)
+    recent_events: deque[tuple[Event, float]] = deque(maxlen=20)  # for the debug window
 
     overlay = None
     if show_window:
-        import cv2
-
-        from puppet.vision.overlay import WINDOW_NAME, Overlay, OverlayData
-
         overlay = Overlay(cfg.vision, cfg.hardware.servos)
         cv2.namedWindow(WINDOW_NAME, cv2.WINDOW_NORMAL)
 
@@ -84,9 +86,10 @@ def run(cfg: Config, show_window: bool, sound: bool) -> None:
     worker.start()
     log.info("running %s with %s backend, source=%r", cfg.character.name, cfg.app.backend, cam_cfg.source)
 
-    period = 1.0 / cfg.hardware.output.rate_hz
+    # ---- main loop, out.rate_hz times a second
+    period = 1.0 / out.rate_hz
     next_tick = time.monotonic()
-    next_resend = next_tick + cfg.hardware.output.resend_s
+    next_resend = next_tick + out.resend_s
     last_tick = None
     loop_fps = 0.0
     vision_t = 0.0  # timestamp of the newest vision result, for presence time-in-state
@@ -95,11 +98,12 @@ def run(cfg: Config, show_window: bool, sound: bool) -> None:
         while True:
             now = time.monotonic()
             if last_tick is not None and now > last_tick:
-                loop_fps = 0.9 * loop_fps + 0.1 / (now - last_tick)
+                loop_fps = 0.9 * loop_fps + 0.1 / (now - last_tick)  # smoothed, for display
             last_tick = now
             if worker.error is not None:
                 raise RuntimeError("vision worker failed") from worker.error
 
+            # 1. Every new camera frame: presence and gestures turn the pose into events for the show.
             for result in worker.drain():
                 vision_t = result.timestamp
                 if result.guest_id is not None and result.guest_id != guest_id:
@@ -117,14 +121,16 @@ def run(cfg: Config, show_window: bool, sound: bool) -> None:
                     recent_events.append((event, now))
                     show.handle(event, now)
 
+            # 2. The show sets where every servo should be; the rig sends what changed.
             show.tick(now)
             if now >= next_resend and cfg.app.backend == "serial":
                 rig.resend_all()  # repairs any line the Arduino discarded (the mock never drops any)
-                next_resend = now + cfg.hardware.output.resend_s
+                next_resend = now + out.resend_s
             rig.tick()
             backend.tick(now)  # serial: heartbeat PING if nothing was sent recently
             backend.read_lines()  # backends log what they receive (READY / ERR ...)
 
+            # 3. Debug window.
             if overlay is not None:
                 data = OverlayData(
                     result=worker.latest,
@@ -139,12 +145,10 @@ def run(cfg: Config, show_window: bool, sound: bool) -> None:
                     vision_fps=worker.fps,
                     loop_fps=loop_fps,
                 )
-                cv2.imshow(WINDOW_NAME, overlay.render(data))
-                if not overlay.handle_key(cv2.waitKey(1)):
-                    break
-                if cv2.getWindowProperty(WINDOW_NAME, cv2.WND_PROP_VISIBLE) < 1:
+                if not overlay.show(data):
                     break
 
+            # 4. Sleep until the next tick.
             next_tick += period
             delay = next_tick - time.monotonic()
             if delay > 0:
@@ -157,7 +161,7 @@ def run(cfg: Config, show_window: bool, sound: bool) -> None:
         log.info("shutting down")
         worker.stop()
         show.stop()
-        try:
+        try:  # leave the puppet at rest with the lights off
             rig.rest_all()
             rig.fx("OFF")
             rig.set_led("000000")

@@ -1,19 +1,24 @@
-"""Shared by the bench tools: connect to the Arduino, keep its watchdog fed, rest on exit."""
+"""Shared by the bench tools (servo_test, calibrate, led_test).
+
+Each tool calls run_tool() with the function that does its job. run_tool
+connects to the Arduino, keeps its watchdog fed while the tool waits for
+keyboard input, and always sends the servos back to rest on the way out,
+including after Ctrl+C or an error.
+"""
 
 from __future__ import annotations
 
 import argparse
+import logging
+import sys
 import threading
 import time
+from typing import Callable
 
-from puppet.config import Config, ServoConfig, load_config
+from puppet.config import Config, ConfigError, ServoConfig, load_config
 from puppet.output import protocol
 from puppet.output.backends import SerialBackend
 from puppet.output.rig import Rig
-
-
-def port_arg(p: argparse.ArgumentParser) -> None:
-    p.add_argument("--port", help="serial port, e.g. COM3 (default: config/hardware.yaml, usually auto)")
 
 
 class Bench:
@@ -30,8 +35,9 @@ class Bench:
                                      self.cfg.app.recent_lines)
         # Edited in place by calibrate.py, so rest_all() uses freshly saved rests.
         self.servos: dict[str, ServoConfig] = dict(self.cfg.hardware.servos)
+        # No head mixing here: the tools move each physical servo on its own.
         self._rig = Rig(self.servos, self.backend, min_change_deg=0)
-        self._lock = threading.Lock()
+        self._lock = threading.Lock()  # the backend is shared with the keepalive thread
         self._stop = threading.Event()
         with self._lock:
             self._rig.rest_all()
@@ -65,3 +71,43 @@ class Bench:
                 self._rig.rest_all()
             finally:
                 self.backend.close()
+
+
+def ask_int(prompt: str, default: int, lo: int = 0, hi: int = 180) -> int:
+    """Ask for a whole number in lo..hi; a blank answer takes the default."""
+    while True:
+        raw = input(f"{prompt} [{default}]: ").strip()
+        if not raw:
+            return default
+        if raw.isdigit() and lo <= int(raw) <= hi:
+            return int(raw)
+        print(f"  must be a whole number {lo}-{hi}")
+
+
+def run_tool(description: str, body: Callable[[Bench], None],
+             on_exit: Callable[[Bench], None] | None = None, log_level: int = logging.INFO) -> int:
+    """Parse --port, connect, run body(bench), then clean up. Returns the exit code.
+
+    on_exit runs before the servos go to rest (e.g. to turn the LEDs off).
+    """
+    p = argparse.ArgumentParser(description=description)
+    p.add_argument("--port", help="serial port, e.g. COM3 (default: config/hardware.yaml, usually auto)")
+    args = p.parse_args()
+    logging.basicConfig(level=log_level, format="%(asctime)s %(levelname)-7s %(name)s: %(message)s")
+    try:
+        bench = Bench(args.port)
+    except (ConfigError, RuntimeError, OSError) as e:  # OSError covers serial.SerialException
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    try:
+        body(bench)
+    except (KeyboardInterrupt, EOFError):
+        print()
+    finally:
+        try:
+            if on_exit is not None:
+                on_exit(bench)
+        finally:
+            print("sending servos to rest")
+            bench.close()
+    return 0

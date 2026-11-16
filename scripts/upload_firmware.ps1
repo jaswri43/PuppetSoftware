@@ -11,7 +11,8 @@ param([string]$Port)
 # Native commands are checked by exit code; with "Stop", Windows PowerShell 5.1
 # would treat any stderr output (pip warnings) as fatal.
 $ErrorActionPreference = "Continue"
-Set-Location $PSScriptRoot
+# This script lives in scripts\; everything below runs from the project folder above it.
+Set-Location (Split-Path $PSScriptRoot -Parent)
 # Pick up arduino-cli even if setup installed it after this terminal was opened.
 $env:Path = [Environment]::GetEnvironmentVariable("Path", "Machine") + ";" +
             [Environment]::GetEnvironmentVariable("Path", "User")

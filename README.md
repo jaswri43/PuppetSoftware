@@ -7,9 +7,15 @@ an Arduino that pulls four strings (one on each ear, which raise and tilt the
 head, plus the left and right arms), opens and closes the jaw with a micro
 servo in the head, and runs a 60-LED WS2812B strip.
 
-The show (milestone 2) turns what the camera sees into Ulric's behavior:
-lines through the laptop speakers, keyframed motion, jaw sync and lights. See
-*The show* below.
+The show turns what the camera sees into Ulric's behavior: lines through
+the laptop speakers, keyframed motion, jaw sync and lights. See *The show*
+below.
+
+- **Running the booth?** Follow [HOW_TO_RUN.md](HOW_TO_RUN.md).
+- **What is being built, and why?** [ulric_project_spec.md](ulric_project_spec.md)
+  is the team's source of truth for the character, hardware and decisions.
+- **Reading the code?** Start with `src/puppet/__init__.py`, which lists every
+  module in the order data flows through them, then `src/puppet/__main__.py`.
 
 ```
 camera ─► pose (worker thread) ─► presence ─┐
@@ -17,10 +23,24 @@ camera ─► pose (worker thread) ─► presence ─┐
                                                           └──► audio (laptop speakers)
 ```
 
-## Setup on a new laptop
+## Project layout
 
-For a short step-by-step guide to setting up and running the show, see
-[HOW_TO_RUN.md](HOW_TO_RUN.md).
+```
+config/            settings: app.yaml (which character, mock or real Arduino),
+                   hardware.yaml (servo pins/limits), vision.yaml (detection thresholds)
+content/ulric/     the character: character.yaml (lines, motions, colors, show timing)
+                   and audio/ (voice recordings)
+src/puppet/        the Python app (python -m puppet); see src/puppet/__init__.py for a module map
+firmware/          the Arduino sketch (puppet_muscle.ino)
+tools/             bench tools for the real rig: servo_test, calibrate, led_test,
+                   and download_model (fetches the pose model; setup runs it)
+tests/             automated tests (no hardware or webcam needed)
+scripts/           helpers the .bat files call; you don't run these directly
+setup.* run.* upload_firmware.*   the scripts you run (.bat on Windows, .sh on Mac/Linux)
+models/, logs/     created on first run; not in git
+```
+
+## Setup on a new laptop
 
 Get the project folder onto the laptop (`git clone`, or copy it), then run
 one script from inside it. Setup is safe to re-run, and it skips anything
@@ -47,8 +67,6 @@ If an antivirus or school network intercepts HTTPS (pip then reports
 `CERTIFICATE_VERIFY_FAILED`), `setup.bat` retries automatically using the
 certificates Windows trusts. On Linux, also run `sudo apt install libportaudio2`
 for audio.
-
-`models/` and `logs/` are gitignored.
 
 ## Running
 

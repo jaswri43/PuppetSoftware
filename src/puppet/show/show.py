@@ -123,7 +123,11 @@ class Show:
             self.mimic.observe(pose, now)
 
     def tick(self, now: float) -> None:
+        """Once per main-loop tick: move the state machine on if it's time, then drive the rig."""
+        # At most one of these happens per tick, checked in this order:
         if self.situation is not None and self._situation_done(now):
+            # The current beat finished: play the next one in its `then:` chain,
+            # or move on to the state that follows this one.
             then = self.c.situations[self.situation].then
             if then is not None:
                 self._play(then, now)
@@ -132,6 +136,7 @@ class Show:
             else:
                 self._enter(AFTER[self.state], now)
         elif self._mimicking and self.situation is None and self._mimic_over(now):
+            # Mimic ran out of time or the guest stood still: say the end line, if any.
             self._mimicking = False
             end = self.cfg.mimic.end
             if end is not None:
@@ -139,8 +144,9 @@ class Show:
             else:
                 self._enter(State.WATCHING, now)
         elif self.state is State.WATCHING and self._mimic_ready and now >= self._mimic_due:
-            self._enter(State.MIMIC, now)
+            self._enter(State.MIMIC, now)  # this visit's mimic is due
         elif self.state is State.WATCHING and self.cfg.extras and now >= self._next_extra:
+            # Time for an extra (story, spell or tip), never the same one twice in a row.
             choices = [x for x in self.cfg.extras if x != self._last_extra] or list(self.cfg.extras)
             self._last_extra = self.rng.choice(choices)
             self._enter(State(self._last_extra), now)

@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Collection
 
 import yaml
 
@@ -300,6 +300,26 @@ def _check_range(v: float, key: str, where: str, lo: float | None, hi: float | N
         raise ConfigError(f"{label} must be <= {hi}, got {v}")
 
 
+def _is_number(x: Any) -> bool:
+    return isinstance(x, (int, float)) and not isinstance(x, bool)  # YAML's true/false would pass as ints
+
+
+def _number_pair(d: dict, key: str, where: str) -> tuple[float, float]:
+    """A two-number list such as [1.2, -0.7]."""
+    v = _get(d, key, list, where)
+    if len(v) != 2 or not all(_is_number(x) for x in v):
+        raise ConfigError(f"{_label(where, key)} must be [a, b], got {v!r}")
+    return float(v[0]), float(v[1])
+
+
+def _range_pair(d: dict, key: str, where: str) -> tuple[float, float]:
+    """A [min, max] time range in seconds, as used for random waits."""
+    lo, hi = _number_pair(d, key, where)
+    if not 0 <= lo <= hi:
+        raise ConfigError(f"{_label(where, key)} must be [min, max] seconds, got {[lo, hi]}")
+    return lo, hi
+
+
 def _read_yaml(path: Path) -> dict:
     if not path.exists():
         raise ConfigError(f"{path}: file not found")
@@ -321,7 +341,7 @@ def _color(value: Any, label: str) -> str:
         raise ConfigError(f"{label}: {e}") from e
 
 
-# ---------------------------------------------------------------- loaders
+# ---------------------------------------------------------------- app, hardware and vision yaml
 
 def load_app(path: Path, root: Path) -> AppConfig:
     d, w = _read_yaml(path), f"{path.name}:"
@@ -412,11 +432,9 @@ def load_vision(path: Path, root: Path) -> VisionConfig:
     if not isinstance(source, (int, str)) or isinstance(source, bool):
         raise ConfigError(f"{_label(cw, 'source')} must be a webcam index or a video path, got {source!r}")
 
-    band = pr.get("center_band")
-    if (not isinstance(band, list) or len(band) != 2
-            or not all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in band)
-            or not 0 <= band[0] < band[1] <= 1):
-        raise ConfigError(f"{_label(prw, 'center_band')} must be [lo, hi] with 0 <= lo < hi <= 1, got {band!r}")
+    band = _number_pair(pr, "center_band", prw)
+    if not 0 <= band[0] < band[1] <= 1:
+        raise ConfigError(f"{_label(prw, 'center_band')} must be [lo, hi] with 0 <= lo < hi <= 1, got {list(band)}")
 
     return VisionConfig(
         camera=CameraConfig(
@@ -439,7 +457,7 @@ def load_vision(path: Path, root: Path) -> VisionConfig:
         ),
         presence=PresenceConfig(
             arrive_seconds=_num(pr, "arrive_seconds", prw, lo=0),
-            center_band=(float(band[0]), float(band[1])),
+            center_band=band,
             leave_seconds=_num(pr, "leave_seconds", prw, lo=0),
             linger_seconds=_num(pr, "linger_seconds", prw, lo=0),
         ),
@@ -464,6 +482,14 @@ def load_vision(path: Path, root: Path) -> VisionConfig:
     )
 
 
+# ---------------------------------------------------------------- character.yaml
+#
+# character.yaml is read section by section: colors, then motions, then
+# situations, then show. Later sections refer to things defined earlier by
+# name (a situation names a motion and a color; the show names situations),
+# so each name is checked as it's read, and a typo gives an error naming the
+# file, the key and the names that do exist.
+
 # Situations the show always plays; extras and reactions name their own.
 REQUIRED_SITUATIONS = ("notice", "safety", "farewell")
 EXTRA_STATES = ("story", "spell", "tip")  # show states that can be extras (each plays the situation of the same name)
@@ -472,80 +498,88 @@ GESTURE_EVENTS = (WAVE, ARMS_UP, TOO_CLOSE)
 
 
 def load_character(path: Path, channels: set[str]) -> CharacterConfig:
-    """Load content/<theme>/character.yaml. Audio files live in its audio/ folder."""
+    """Load content/<theme>/character.yaml. Audio files live in its audio/ folder.
+
+    channels: the channels content can animate (HardwareConfig.channels).
+    """
     d, w = _read_yaml(path), f"{path.parent.name}/{path.name}:"
-    audio_dir = path.parent / "audio"
 
     colors_d, cw = _sub(d, "colors", w)
     colors = {name: _color(v, _label(cw, name)) for name, v in colors_d.items()}
 
-    def color_ref(value: Any, label: str) -> str:
-        if value not in colors:
-            raise ConfigError(f"{label}: unknown color {value!r}; known: {sorted(colors)}")
-        return colors[value]
-
+    # The jaw channel is read first: it follows the audio, so motions can't use it.
     show_d, shw = _sub(d, "show", w)
     jaw_d, jw = _sub(show_d, "jaw", shw)
     jaw = _get(jaw_d, "channel", str, jw)
     if jaw not in channels:
         raise ConfigError(f"{_label(jw, 'channel')}: unknown channel {jaw!r}; hardware.yaml has {sorted(channels)}")
 
-    def channel_ref(ch: Any, label: str) -> str:
-        if ch == jaw:
-            raise ConfigError(f"{label}: {jaw!r} follows the audio and can't be animated")
-        if ch not in channels:
-            raise ConfigError(f"{label}: unknown channel {ch!r}; hardware.yaml has {sorted(channels)}")
-        return ch
+    motions = _load_motions(d, w, channels, jaw)
+    situations = _load_situations(d, w, path.parent / "audio", colors, motions)
+    show = _load_show(show_d, shw, channels, jaw, colors, motions, situations)
+    return CharacterConfig(_get(d, "name", str, w), colors, motions, situations, show)
 
-    def pos_min(ch: str) -> float:
-        """Lowest position a channel takes: tilt goes both ways from level, everything else 0..1."""
-        return -1.0 if ch == TILT_CHANNEL else 0.0
 
+def _ref(value: Any, known: Collection[str], what: str, label: str) -> str:
+    """Check that `value` names one of `known` (e.g. a defined motion) and return it."""
+    if value not in known:
+        raise ConfigError(f"{label}: unknown {what} {value!r}; known: {sorted(known)}")
+    return value
+
+
+def _channel_ref(ch: Any, channels: set[str], jaw: str, label: str) -> str:
+    """Check that `ch` is a channel content may animate (anything but the jaw)."""
+    if ch == jaw:
+        raise ConfigError(f"{label}: {jaw!r} follows the audio and can't be animated")
+    if ch not in channels:
+        raise ConfigError(f"{label}: unknown channel {ch!r}; hardware.yaml has {sorted(channels)}")
+    return ch
+
+
+def _pos_min(channel: str) -> float:
+    """Lowest position a channel takes: tilt goes both ways from level, everything else 0..1."""
+    return -1.0 if channel == TILT_CHANNEL else 0.0
+
+
+def _load_motions(d: dict, w: str, channels: set[str], jaw: str) -> dict[str, Motion]:
+    """motions: name -> {loop: bool (optional), <channel>: [[seconds, position], ...], ...}"""
     motions_d, mw = _sub(d, "motions", w)
     motions: dict[str, Motion] = {}
     for name, md in motions_d.items():
         mdw = _label(mw, name)
         if not isinstance(md, dict):
             raise ConfigError(f"{mdw} must be a mapping")
-        tracks: dict[str, tuple[tuple[float, float], ...]] = {}
+        tracks = {}
         for ch, keys in md.items():
-            if ch == "loop":
-                continue
-            kw = _label(mdw, str(ch))
-            channel_ref(ch, kw)
-            if not isinstance(keys, list) or not keys:
-                raise ConfigError(f"{kw} must be a list of [seconds, position] keyframes")
-            parsed: list[tuple[float, float]] = []
-            for i, k in enumerate(keys):
-                if (not isinstance(k, list) or len(k) != 2
-                        or not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in k)):
-                    raise ConfigError(f"{kw}[{i}] must be [seconds, position], got {k!r}")
-                t, pos = float(k[0]), float(k[1])
-                lo = pos_min(ch)
-                if not lo <= pos <= 1:
-                    raise ConfigError(f"{kw}[{i}]: position must be {lo:.1f}-1.0, got {pos}")
-                if (i == 0 and t != 0) or (parsed and t < parsed[-1][0]):
-                    raise ConfigError(f"{kw}[{i}]: times must start at 0 and never go backwards")
-                parsed.append((t, pos))
-            tracks[ch] = tuple(parsed)
+            if ch != "loop":
+                label = _label(mdw, str(ch))
+                tracks[_channel_ref(ch, channels, jaw, label)] = _keyframes(keys, _pos_min(ch), label)
         if not tracks:
             raise ConfigError(f"{mdw} must animate at least one channel")
         motions[name] = Motion(tracks, _get(md, "loop", bool, mdw) if "loop" in md else False)
+    return motions
 
-    def motion_ref(value: Any, label: str) -> str:
-        if value not in motions:
-            raise ConfigError(f"{label}: unknown motion {value!r}; known: {sorted(motions)}")
-        return value
 
-    def fx_ref(value: Any, label: str) -> Fx:
-        parts = value.split() if isinstance(value, str) else []
-        if not parts or parts[0] not in protocol.FX_NAMES or len(parts) > 2:
-            raise ConfigError(f"{label} must be one of {protocol.FX_NAMES} (FLASH takes a color), got {value!r}")
-        needs_color = parts[0] in protocol.FX_WITH_COLOR
-        if needs_color != (len(parts) == 2):
-            raise ConfigError(f"{label}: FX {parts[0]} {'needs' if needs_color else 'takes no'} color")
-        return Fx(parts[0], color_ref(parts[1], label) if needs_color else None)
+def _keyframes(keys: Any, lo: float, label: str) -> tuple[tuple[float, float], ...]:
+    """One channel's keyframes: [[seconds, position], ...], starting at 0 s, times never decreasing."""
+    if not isinstance(keys, list) or not keys:
+        raise ConfigError(f"{label} must be a list of [seconds, position] keyframes")
+    parsed: list[tuple[float, float]] = []
+    for i, k in enumerate(keys):
+        if not isinstance(k, list) or len(k) != 2 or not all(_is_number(v) for v in k):
+            raise ConfigError(f"{label}[{i}] must be [seconds, position], got {k!r}")
+        t, pos = float(k[0]), float(k[1])
+        if not lo <= pos <= 1:
+            raise ConfigError(f"{label}[{i}]: position must be {lo:.1f}-1.0, got {pos}")
+        if (i == 0 and t != 0) or (parsed and t < parsed[-1][0]):
+            raise ConfigError(f"{label}[{i}]: times must start at 0 and never go backwards")
+        parsed.append((t, pos))
+    return tuple(parsed)
 
+
+def _load_situations(d: dict, w: str, audio_dir: Path, colors: dict[str, str],
+                     motions: dict[str, Motion]) -> dict[str, Situation]:
+    """situations: name -> {lines: [...], motion, led, fx, then} (all but lines optional)."""
     sits_d, sw = _sub(d, "situations", w)
     situations: dict[str, Situation] = {}
     for name, sd in sits_d.items():
@@ -553,55 +587,67 @@ def load_character(path: Path, channels: set[str]) -> CharacterConfig:
         lines_raw = _get(sd, "lines", list, sdw)
         if not lines_raw:
             raise ConfigError(f"{_label(sdw, 'lines')} needs at least one line")
-        lines = []
-        for i, ld in enumerate(lines_raw):
-            lw = f"{sdw}.lines[{i}]"
-            if isinstance(ld, str):
-                lines.append(Line(ld, None))
-            elif isinstance(ld, dict):
-                lines.append(Line(_get(ld, "text", str, lw), audio_dir / _get(ld, "file", str, lw)))
-            else:
-                raise ConfigError(f"{lw} must be text or {{text: ..., file: ...}}")
         situations[name] = Situation(
-            lines=tuple(lines),
-            motion=motion_ref(sd["motion"], _label(sdw, "motion")) if "motion" in sd else None,
-            led=color_ref(sd["led"], _label(sdw, "led")) if "led" in sd else None,
-            fx=fx_ref(sd["fx"], _label(sdw, "fx")) if "fx" in sd else None,
+            lines=tuple(_line(ld, f"{sdw}.lines[{i}]", audio_dir) for i, ld in enumerate(lines_raw)),
+            motion=_ref(sd["motion"], motions, "motion", _label(sdw, "motion")) if "motion" in sd else None,
+            led=colors[_ref(sd["led"], colors, "color", _label(sdw, "led"))] if "led" in sd else None,
+            fx=_fx(sd["fx"], colors, _label(sdw, "fx")) if "fx" in sd else None,
             then=_get(sd, "then", str, sdw) if "then" in sd else None,
         )
 
-    def situation_ref(value: Any, label: str) -> str:
-        if value not in situations:
-            raise ConfigError(f"{label}: unknown situation {value!r}; known: {sorted(situations)}")
-        return value
-
     for name in REQUIRED_SITUATIONS:
-        situation_ref(name, f"{sw} (required)")
+        _ref(name, situations, "situation", f"{sw} (required)")
+    # Follow each `then:` chain to check every link exists and it never loops forever.
     for name, sit in situations.items():
         seen = {name}
         while sit.then is not None:
-            situation_ref(sit.then, _label(_label(sw, name), "then"))
+            _ref(sit.then, situations, "situation", _label(_label(sw, name), "then"))
             if sit.then in seen:
                 raise ConfigError(f"{_label(sw, name)}: 'then' chain loops back to {sit.then!r}")
             seen.add(sit.then)
             sit = situations[sit.then]
+    return situations
+
+
+def _line(ld: Any, label: str, audio_dir: Path) -> Line:
+    """A line is plain text (a silent stand-in) or {text: ..., file: name.wav}."""
+    if isinstance(ld, str):
+        return Line(ld, None)
+    if isinstance(ld, dict):
+        return Line(_get(ld, "text", str, label), audio_dir / _get(ld, "file", str, label))
+    raise ConfigError(f"{label} must be text or {{text: ..., file: ...}}")
+
+
+def _fx(value: Any, colors: dict[str, str], label: str) -> Fx:
+    """An LED effect: "FIZZLE", "RAINBOW", "OFF", or "FLASH <color name>"."""
+    parts = value.split() if isinstance(value, str) else []
+    if not parts or parts[0] not in protocol.FX_NAMES or len(parts) > 2:
+        raise ConfigError(f"{label} must be one of {protocol.FX_NAMES} (FLASH takes a color), got {value!r}")
+    needs_color = parts[0] in protocol.FX_WITH_COLOR
+    if needs_color != (len(parts) == 2):
+        raise ConfigError(f"{label}: FX {parts[0]} {'needs' if needs_color else 'takes no'} color")
+    return Fx(parts[0], colors[_ref(parts[1], colors, "color", label)] if needs_color else None)
+
+
+def _load_show(show_d: dict, shw: str, channels: set[str], jaw: str, colors: dict[str, str],
+               motions: dict[str, Motion], situations: dict[str, Situation]) -> ShowConfig:
+    """show: stances, extras, reactions, jaw and (optionally) mimic."""
 
     def stance(key: str) -> Stance:
         sd, sdw = _sub(show_d, key, shw)
         pose_d, pw = _sub(sd, "pose", sdw)
-        pose = {channel_ref(ch, _label(pw, str(ch))): _num(pose_d, ch, pw, pos_min(ch), 1) for ch in pose_d}
-        loop = motion_ref(sd["loop"], _label(sdw, "loop")) if "loop" in sd else None
-        return Stance(pose, loop, color_ref(_get(sd, "led", str, sdw), _label(sdw, "led")))
+        pose = {_channel_ref(ch, channels, jaw, _label(pw, str(ch))): _num(pose_d, ch, pw, _pos_min(ch), 1)
+                for ch in pose_d}
+        loop = _ref(sd["loop"], motions, "motion", _label(sdw, "loop")) if "loop" in sd else None
+        led = colors[_ref(_get(sd, "led", str, sdw), colors, "color", _label(sdw, "led"))]
+        return Stance(pose, loop, led)
 
     extras = tuple(_get(show_d, "extras", list, shw))
     for x in extras:
         if x not in EXTRA_STATES:
             raise ConfigError(f"{_label(shw, 'extras')}: {x!r} isn't an extra; choose from {list(EXTRA_STATES)}")
-        situation_ref(x, _label(shw, "extras"))
-    gap = _get(show_d, "extra_gap_s", list, shw)
-    if (len(gap) != 2 or not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in gap)
-            or not 0 <= gap[0] <= gap[1]):
-        raise ConfigError(f"{_label(shw, 'extra_gap_s')} must be [min, max] seconds, got {gap!r}")
+        _ref(x, situations, "situation", _label(shw, "extras"))
+    gap = _range_pair(show_d, "extra_gap_s", shw)
 
     reacts_d, rw = _sub(show_d, "reacts", shw)
     reacts: dict[str, React] = {}
@@ -613,56 +659,50 @@ def load_character(path: Path, channels: set[str]) -> CharacterConfig:
         for s in interrupts:
             if s not in INTERRUPTIBLE_STATES:
                 raise ConfigError(f"{_label(ew, 'interrupts')}: can only interrupt {list(INTERRUPTIBLE_STATES)}, got {s!r}")
-        reacts[event] = React(situation_ref(_get(rd, "situation", str, ew), _label(ew, "situation")), interrupts)
+        reacts[event] = React(_ref(_get(rd, "situation", str, ew), situations, "situation", _label(ew, "situation")),
+                              interrupts)
 
-    def num_pair(dd: dict, key: str, where: str) -> tuple[float, float]:
-        v = _get(dd, key, list, where)
-        if len(v) != 2 or not all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in v):
-            raise ConfigError(f"{_label(where, key)} must be [a, b], got {v!r}")
-        return float(v[0]), float(v[1])
-
+    jaw_d, jw = _sub(show_d, "jaw", shw)
     mimic = None
     if "mimic" in show_d:
         md, mw = _sub(show_d, "mimic", shw)
-        wait = num_pair(md, "wait_s", mw)
-        if not 0 <= wait[0] <= wait[1]:
-            raise ConfigError(f"{_label(mw, 'wait_s')} must be [min, max] seconds, got {list(wait)}")
-        wrist = num_pair(md, "wrist_range_sw", mw)
-        if wrist[0] <= wrist[1]:
-            raise ConfigError(f"{_label(mw, 'wrist_range_sw')}: the arm-down value must be larger "
-                              f"(lower on screen) than the arm-up value, got {list(wrist)}")
-        mimic = MimicConfig(
-            chance=_num(md, "chance", mw, 0, 1),
-            wait_s=wait,
-            duration_s=_num(md, "duration_s", mw, lo=0.1),
-            still_s=_num(md, "still_s", mw, lo=0.1),
-            still_threshold_sw=_num(md, "still_threshold_sw", mw, lo=0),
-            mirror=_get(md, "mirror", bool, mw),
-            left_arm=channel_ref(_get(md, "left_arm", str, mw), _label(mw, "left_arm")),
-            right_arm=channel_ref(_get(md, "right_arm", str, mw), _label(mw, "right_arm")),
-            wrist_range_sw=wrist,
-            smoothing_s=_num(md, "smoothing_s", mw, lo=0),
-            start=situation_ref(md["start"], _label(mw, "start")) if "start" in md else None,
-            end=situation_ref(md["end"], _label(mw, "end")) if "end" in md else None,
-        )
+        mimic = _load_mimic(md, mw, channels, jaw, situations)
 
-    return CharacterConfig(
-        name=_get(d, "name", str, w),
-        colors=colors,
-        motions=motions,
-        situations=situations,
-        show=ShowConfig(
-            idle=stance("idle"),
-            watching=stance("watching"),
-            extras=extras,
-            extra_gap_s=(float(gap[0]), float(gap[1])),
-            reacts=reacts,
-            jaw_channel=jaw,
-            jaw_threshold=_num(jaw_d, "threshold", jw, 0, 1),
-            mimic=mimic,
-        ),
+    return ShowConfig(
+        idle=stance("idle"),
+        watching=stance("watching"),
+        extras=extras,
+        extra_gap_s=gap,
+        reacts=reacts,
+        jaw_channel=jaw,
+        jaw_threshold=_num(jaw_d, "threshold", jw, 0, 1),
+        mimic=mimic,
     )
 
+
+def _load_mimic(md: dict, mw: str, channels: set[str], jaw: str,
+                situations: dict[str, Situation]) -> MimicConfig:
+    wrist = _number_pair(md, "wrist_range_sw", mw)
+    if wrist[0] <= wrist[1]:
+        raise ConfigError(f"{_label(mw, 'wrist_range_sw')}: the arm-down value must be larger "
+                          f"(lower on screen) than the arm-up value, got {list(wrist)}")
+    return MimicConfig(
+        chance=_num(md, "chance", mw, 0, 1),
+        wait_s=_range_pair(md, "wait_s", mw),
+        duration_s=_num(md, "duration_s", mw, lo=0.1),
+        still_s=_num(md, "still_s", mw, lo=0.1),
+        still_threshold_sw=_num(md, "still_threshold_sw", mw, lo=0),
+        mirror=_get(md, "mirror", bool, mw),
+        left_arm=_channel_ref(_get(md, "left_arm", str, mw), channels, jaw, _label(mw, "left_arm")),
+        right_arm=_channel_ref(_get(md, "right_arm", str, mw), channels, jaw, _label(mw, "right_arm")),
+        wrist_range_sw=wrist,
+        smoothing_s=_num(md, "smoothing_s", mw, lo=0),
+        start=_ref(md["start"], situations, "situation", _label(mw, "start")) if "start" in md else None,
+        end=_ref(md["end"], situations, "situation", _label(mw, "end")) if "end" in md else None,
+    )
+
+
+# ---------------------------------------------------------------- editing and loading everything
 
 def update_servo_value(path: Path, servo: str, key: str, value: int) -> HardwareConfig:
     """Set servos.<servo>.<key> in hardware.yaml in place, keeping comments and layout.

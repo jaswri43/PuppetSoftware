@@ -9,7 +9,7 @@ from puppet.events import ARMS_UP, GUEST_ARRIVED, GUEST_LEFT, TOO_CLOSE, WAVE, E
 from puppet.output.backends import MockBackend
 from puppet.output.rig import Rig
 from puppet.show.audio import AudioPlayer
-from puppet.show.show import Show, State
+from puppet.show.show import Show, State, cycle_color, scale_color
 
 CHARACTER = """
 name: Test
@@ -248,6 +248,61 @@ def test_spell_chains_into_fail_and_lights_return_to_rest(make):
     leds = [ln for ln in h.sent() if ln.startswith(("LED:", "FX:"))]
     assert leds[-3:] == ["FX:RAINBOW", "FX:FIZZLE", "LED:111111"]
     assert State.SPELL in h.states and h.states[-1] is State.WATCHING
+
+
+def test_cycle_color_blends_through_and_back_to_the_first():
+    colors = ("000000", "FF0000", "0000FF")  # 3 colors over 3 s: one second per blend
+    assert cycle_color(colors, 3.0, 0.0) == "000000"
+    assert cycle_color(colors, 3.0, 0.5) == "800000"  # halfway from black to red
+    assert cycle_color(colors, 3.0, 1.0) == "FF0000"
+    assert cycle_color(colors, 3.0, 2.5) == "000080"  # halfway from blue back to black
+    assert cycle_color(colors, 3.0, 3.0) == "000000"  # and round again
+    assert cycle_color(colors, 3.0, 0.53) == cycle_color(colors, 3.0, 0.5)  # changes at most every 0.1 s
+
+
+def test_scale_color():
+    assert scale_color("FF8000", 1.0) == "FF8000"
+    assert scale_color("FF8000", 0.5) == "804000"
+    assert scale_color("FF8000", 0.0) == "000000"
+
+
+def test_stance_light_is_dim_when_quiet_and_brightens_while_talking(make):
+    h = make(led_quiet=0.5)  # stance light "rest" = 111111
+    h.run(0.5)
+    leds = lambda: [ln for ln in h.sent() if ln.startswith("LED:")]
+    assert leds()[-1] == "LED:080808"  # quiet: half of 11
+    h.show.perform("mimic_start", h.t)  # a line with no led of its own
+    h.run(0.6)
+    assert leds()[-1] == "LED:111111"  # talking: full
+    h.run_until(State.WATCHING)
+    h.run(1.0)
+    assert leds()[-1] == "LED:080808"  # quiet again once the line ends
+
+
+def test_situation_led_and_fx_override_the_stance_light(make):
+    h = make(led_quiet=0.5)
+    h.event(GUEST_ARRIVED)  # notice has led: talk
+    h.run(0.5)
+    assert [ln for ln in h.sent() if ln.startswith("LED:")][-1] == "LED:222222"
+    h.run_until(State.WATCHING)
+    h.event(TOO_CLOSE)  # fx: FLASH alarm; the stance light mustn't cut the flash short
+    h.run(0.5)
+    assert not any(ln.startswith("LED:") for ln in h.sent()[h.sent().index("FX:FLASH 333333"):])
+
+
+def test_cycling_stance_light_pauses_for_situations(make, character):
+    cycle = ("000000", "FFFFFF")
+    h = make(idle=replace(character.show.idle, led="000000", led_cycle=cycle, led_cycle_s=2.0),
+             watching=replace(character.show.watching, led="000000", led_cycle=cycle, led_cycle_s=2.0))
+    h.run(2.0)
+    idle_leds = {ln for ln in h.sent() if ln.startswith("LED:")}
+    assert len(idle_leds) > 10 and "LED:FFFFFF" in idle_leds  # blending while idle
+    h.event(GUEST_ARRIVED)
+    h.run(0.5)
+    assert [ln for ln in h.sent() if ln.startswith("LED:")][-1] == "LED:222222"  # talking color holds
+    h.run_until(State.WATCHING)
+    h.run(1.0)
+    assert len({ln for ln in h.sent()[-20:] if ln.startswith("LED:")}) > 5  # cycling again while watching
 
 
 def test_extras_alternate(make):

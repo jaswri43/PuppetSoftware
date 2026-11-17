@@ -33,8 +33,9 @@ content/ulric/     the character: character.yaml (lines, motions, colors, show t
 src/puppet/        the Python app (python -m puppet); see src/puppet/__init__.py for a module map
 firmware/          the Arduino sketch (puppet_muscle.ino)
 tools/             puppeteer (trigger Ulric's actions by hand, no camera),
+                   mimic_test (just mimic mode, with the camera),
                    bench tools for the real rig: servo_test, servo_sliders,
-                   calibrate, led_test, and download_model (fetches the pose model; setup runs it)
+                   calibrate, led_test, color_picker, and download_model (fetches the pose model; setup runs it)
 tests/             automated tests (no hardware or webcam needed)
 scripts/           helpers the .bat files call; you don't run these directly
 setup.* run.* upload_firmware.*   the scripts you run (.bat on Windows, .sh on Mac/Linux)
@@ -220,7 +221,11 @@ IDLE ─guest_arrived─► NOTICE ─► SAFETY ─► WATCHING ◄──► ST
   Lines are picked at random, with no repeats until every line has been used.
 - **Motions** are keyframes per channel (`[seconds, position]`), eased
   between keyframes. Each **stance** (idle, watching) has a pose and a looping
-  motion for when nothing else is happening. The head hangs from a string on
+  motion for when nothing else is happening, and a light: one color, or a list
+  of colors (`led: [a, b, c]`) blended through on a loop every `led_cycle_s`.
+  It runs dimmed to `led_quiet` while he's quiet and fades up to the colors as
+  written while he talks, unless the situation sets its own `led` or `fx`.
+  The head hangs from a string on
   each ear, so content moves it with two channels: `head` (pitch, 0 = hanging
   to 1 = upright, facing forward) and `tilt` (-1 to 1, 0 = level, positive
   looks toward Ulric's left by raising his left ear). The torso is fixed.
@@ -346,6 +351,7 @@ tools with the project's Python (on a Mac, `.venv/bin/python` instead):
 .venv\Scripts\python tools/servo_sliders.py # a window with a slider for each servo
 .venv\Scripts\python tools/calibrate.py    # find rest / min / max and save them to config/hardware.yaml
 .venv\Scripts\python tools/led_test.py     # solid colors, each FX, and the servo jitter test
+.venv\Scripts\python tools/color_picker.py # Ulric idles while the lights cycle; Space stops on a color
 ```
 
 All of them accept `--port COM3`, and all of them send every servo to rest on start and on exit.
@@ -357,7 +363,12 @@ Click a slider and use the arrow keys to nudge it 1°.
 `led_test.py` sets a solid color (RRGGBB or a color name from the character,
 e.g. `magic`) and runs `FIZZLE`, `RAINBOW`, `FLASH` and `OFF`. If red and green
 look swapped, the strip isn't GRB; change `GRB` in the sketch's
-`FastLED.addLeds` line. The **jitter test** holds one servo at an angle you
+`FastLED.addLeds` line.
+
+`color_picker.py` cycles the strip through every hue about once every 24 s while
+Ulric does his idle breathing. Space stops on the current color and prints it
+as RRGGBB, ready to paste into `colors:` in `character.yaml`. Space again carries
+on, and Left/Right nudge the hue while it's stopped. The **jitter test** holds one servo at an angle you
 pick, first with the LEDs still and then while `RAINBOW` redraws the strip at
 about 30 fps, which is the worst case. The LEDs turn off on exit.
 
@@ -406,6 +417,19 @@ saw them. **Situations** play one beat (line, motion, lights) straight away.
 **Motions** play just the movement once, which is handy when tuning
 `character.yaml`. `idle` sends him back to sleep. The random extras are off
 unless you pass `--extras`; mimic mode needs the camera, so it's off.
+
+### Mimic only
+
+```bash
+.venv\Scripts\python tools/mimic_test.py                          # mock, no Arduino needed
+.venv\Scripts\python tools/mimic_test.py --backend serial --port COM3
+```
+
+Ulric holds his watching pose and copies your arms through the camera for as long
+as you like. It uses the same tracking and the same `show.mimic` settings
+(`mirror`, `wrist_range_sw`, `smoothing_s`), with no lines and no time limit.
+If nobody is in view for a second, the arms go back down. Press `q` in the
+window, or Ctrl+C, to quit.
 
 ### Run it on the rig
 

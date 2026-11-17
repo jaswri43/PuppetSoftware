@@ -68,6 +68,15 @@ def test_shipped_jaw_rests_closed(project_root):
         ("content/ulric/character.yaml", "wrist_range_sw: [1.2, -0.7]", "wrist_range_sw: [-0.7, 1.2]",
          "arm-down value must be larger"),
         ("content/ulric/character.yaml", "end: mimic_end", "end: mimic_finale", "unknown situation 'mimic_finale'"),
+        ("content/ulric/character.yaml", "led_quiet: 0.3", "led_quiet: 30", "show.led_quiet must be <= 1"),
+        ("content/ulric/character.yaml", "led: [booth_blue, booth_purple, booth_pink]", "led: [booth_blue]",
+         "a cycle needs at least two colors"),
+        ("content/ulric/character.yaml", "led: [booth_blue, booth_purple", "led: [booth_teal, booth_purple",
+         "unknown color 'booth_teal'"),
+        ("content/ulric/character.yaml", "booth_pink], led_cycle_s: 15.0}", "booth_pink]}",
+         "idle.led_cycle_s is missing"),
+        ("content/ulric/character.yaml", "led: [booth_blue, booth_purple, booth_pink], led_cycle_s",
+         "led: booth_blue, led_cycle_s", "only applies when led is a list"),
     ],
 )
 def test_bad_config_fails_with_clear_message(project_root, tmp_path, file, old, new, message):

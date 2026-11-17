@@ -42,6 +42,29 @@ from puppet.vision.pose import PoseFrame
 
 log = logging.getLogger(__name__)
 
+# A cycling stance light (led: [...] in character.yaml) changes color this
+# often. Each change is a serial line, and the firmware discards lines that
+# arrive while it redraws the strip, so it isn't every tick.
+LED_CYCLE_STEP_S = 0.1
+LED_GLOW_S = 0.3  # the stance light fades from quiet to talking brightness (and back) over this long
+
+
+def scale_color(color: str, brightness: float) -> str:
+    """RRGGBB with each channel multiplied by brightness (0.0-1.0)."""
+    return "".join(f"{round(int(color[k:k + 2], 16) * brightness):02X}" for k in (0, 2, 4))
+
+
+def cycle_color(colors: tuple[str, ...], period_s: float, t: float) -> str:
+    """The color (RRGGBB) t seconds into a loop that blends evenly through colors and back to the first."""
+    t = int(t / LED_CYCLE_STEP_S + 1e-6) * LED_CYCLE_STEP_S  # the epsilon stops 0.5 / 0.1 landing on 4.999...
+    phase = (t % period_s) / period_s * len(colors)
+    i = int(phase) % len(colors)
+    frac = phase - int(phase)
+    a, b = colors[i], colors[(i + 1) % len(colors)]
+    return "".join(
+        f"{round(int(a[k:k + 2], 16) + frac * (int(b[k:k + 2], 16) - int(a[k:k + 2], 16))):02X}" for k in (0, 2, 4)
+    )
+
 
 class State(Enum):
     IDLE = "idle"
@@ -86,6 +109,9 @@ class Show:
         self._bags: dict[str, list[Line]] = {}
         self._last_line: dict[str, Line] = {}
         self._t0 = now  # phase origin for looping motions
+        self._led_override = False  # the current situation set its own led / fx, so leave the strip alone
+        self._glow = 0.0            # stance light, 0.0 = quiet brightness to 1.0 = talking brightness
+        self._last_drive = now
 
         self.state = State.IDLE
         self.situation: str | None = None  # playing now
@@ -185,13 +211,13 @@ class Show:
         self.state = state
         self.situation = self.line = None
         self._mimicking = False
+        self._led_override = False  # back to the stance light (sent by _drive; that also ends any effect)
         if state is State.IDLE:
             self._mimic_ready = False
         elif state is State.NOTICE and self.mimic is not None:
             self._mimic_ready = self.rng.random() < self.cfg.mimic.chance  # decided once per visit
 
         if state in (State.IDLE, State.WATCHING):
-            self.rig.set_led(self.stance.led)  # also ends any effect still running
             if state is State.WATCHING:
                 if previous is State.REACT:  # keep the countdowns that were running
                     self._next_extra = max(self._next_extra, now + AFTER_REACT_PAUSE_S)
@@ -218,6 +244,7 @@ class Show:
         self.situation, self.line = name, line.text
         self.audio.play(self.clips[line], now)
         self._motion_start = now
+        self._led_override = sit.led is not None or sit.fx is not None
         if sit.led is not None:
             self.rig.set_led(sit.led)
         if sit.fx is not None:
@@ -246,7 +273,11 @@ class Show:
         return motion is None or now - self._motion_start >= self.c.motions[motion].duration
 
     def _drive(self, now: float) -> None:
-        """Set every rig channel: stance pose, then its loop, then the situation's motion; jaw from audio."""
+        """Set every rig channel: stance pose, then its loop, then the situation's motion; jaw from audio.
+
+        Also sets the stance light (blending a led: [...] cycle), brighter while
+        a line plays, unless the situation set its own led or fx.
+        """
         stance = self.stance
         targets = dict.fromkeys(self.rig.channels, 0.0)
         targets.update(stance.pose)
@@ -259,5 +290,14 @@ class Show:
             targets.update(self.mimic.targets)
         level = self.audio.level(now)
         targets[self.cfg.jaw_channel] = level if level >= self.cfg.jaw_threshold else 0.0
+        dt, self._last_drive = max(0.0, now - self._last_drive), now
+        talking = 1.0 if self.audio.playing(now) else 0.0
+        step = dt / LED_GLOW_S
+        self._glow = min(talking, self._glow + step) if talking > self._glow else max(talking, self._glow - step)
+        if not self._led_override:
+            color = cycle_color(stance.led_cycle, stance.led_cycle_s, now - self._t0) if stance.led_cycle else stance.led
+            quiet = self.cfg.led_quiet
+            # Rounded so a fade is a handful of serial lines, not one every tick.
+            self.rig.set_led(scale_color(color, round((quiet + (1 - quiet) * self._glow) * 20) / 20))
         for ch, pos in targets.items():
             self.rig.set(ch, pos)

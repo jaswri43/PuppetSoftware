@@ -198,7 +198,9 @@ class Stance:
 
     pose: dict[str, float]
     loop: str | None  # motion played on repeat over the pose
-    led: str          # RRGGBB
+    led: str          # RRGGBB (the first color of led_cycle, when there is one)
+    led_cycle: tuple[str, ...] = ()  # RRGGBB colors the light blends through on a loop
+    led_cycle_s: float = 0.0         # one trip through led_cycle and back to its first color
 
 
 @dataclass(frozen=True)
@@ -233,6 +235,7 @@ class ShowConfig:
     jaw_channel: str
     jaw_threshold: float
     mimic: MimicConfig | None = None  # None: no mimic mode
+    led_quiet: float = 1.0  # stance light brightness while he's quiet (1.0 = colors as written, used while he talks)
 
 
 @dataclass(frozen=True)
@@ -639,8 +642,17 @@ def _load_show(show_d: dict, shw: str, channels: set[str], jaw: str, colors: dic
         pose = {_channel_ref(ch, channels, jaw, _label(pw, str(ch))): _num(pose_d, ch, pw, _pos_min(ch), 1)
                 for ch in pose_d}
         loop = _ref(sd["loop"], motions, "motion", _label(sdw, "loop")) if "loop" in sd else None
-        led = colors[_ref(_get(sd, "led", str, sdw), colors, "color", _label(sdw, "led"))]
-        return Stance(pose, loop, led)
+        # led: one color name, or a list of them to blend through every led_cycle_s.
+        lw = _label(sdw, "led")
+        if isinstance(sd.get("led"), list):
+            names = sd["led"]
+            if len(names) < 2:
+                raise ConfigError(f"{lw}: a cycle needs at least two colors (or give one color name)")
+            cycle = tuple(colors[_ref(name, colors, "color", lw)] for name in names)
+            return Stance(pose, loop, cycle[0], cycle, _num(sd, "led_cycle_s", sdw, 0.5))
+        if "led_cycle_s" in sd:
+            raise ConfigError(f"{_label(sdw, 'led_cycle_s')} only applies when led is a list of colors")
+        return Stance(pose, loop, colors[_ref(_get(sd, "led", str, sdw), colors, "color", lw)])
 
     extras = tuple(_get(show_d, "extras", list, shw))
     for x in extras:
@@ -677,6 +689,7 @@ def _load_show(show_d: dict, shw: str, channels: set[str], jaw: str, colors: dic
         jaw_channel=jaw,
         jaw_threshold=_num(jaw_d, "threshold", jw, 0, 1),
         mimic=mimic,
+        led_quiet=_num(show_d, "led_quiet", shw, 0, 1) if "led_quiet" in show_d else 1.0,
     )
 
 

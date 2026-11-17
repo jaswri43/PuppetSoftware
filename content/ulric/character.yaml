@@ -3,9 +3,10 @@ name: Ulric
 # Named LED colors (RRGGBB). Everything below refers to these by name.
 # Palette from the spec (proposed, not confirmed).
 colors:
-  booth: "3A2A14"    # dim warm light: the booth when Ulric is quiet
+  booth_blue: "1E3CFF"    # the booth light cycles blue -> purple -> pink -> back to blue
+  booth_purple: "8228DC"  # (show: idle / watching, led_cycle_s). These are its brightness
+  booth_pink: "FF3CA0"    # while he talks; quiet, it's dimmed to show.led_quiet
   magic: "7D4CC9"    # purple: Ulric's own magic (reserved for spell moments)
-  talking: "E0A44A"  # amber: while he talks
   alarm: "E0584A"    # red: alarm
 
 # Motions: keyframes per channel as [seconds, position]. Position 0.0 = rest
@@ -71,8 +72,14 @@ motions:
 show:
   # Stances: what Ulric does between situations. pose = channel positions
   # (unlisted channels rest at 0), loop = motion repeated on top.
-  idle:     {pose: {head: 0.05}, loop: slump_bob, led: booth}
-  watching: {pose: {head: 0.9}, loop: bob, led: booth}
+  # led = one color, or a list of colors to blend through on a loop, taking
+  # led_cycle_s for the whole trip back to the first color.
+  # While he's quiet the stance light runs at led_quiet brightness; while a
+  # line plays it fades up to the colors as written. A situation with its own
+  # led or fx (spell, too_close) takes over the strip until it ends.
+  led_quiet: 0.3
+  idle:     {pose: {head: 0.05}, loop: slump_bob, led: [booth_blue, booth_purple, booth_pink], led_cycle_s: 15.0}
+  watching: {pose: {head: 0.9}, loop: bob, led: [booth_blue, booth_purple, booth_pink], led_cycle_s: 15.0}
   extras: [story, spell, tip]  # picked at random while a guest is waiting
   extra_gap_s: [10.0, 15.0]    # quiet time before each extra (random in this range)
   # Gesture -> situation. Reactions start from WATCHING; `interrupts` lists
@@ -119,7 +126,6 @@ show:
 situations:
   notice:
     motion: wake_up
-    led: talking
     lines:
       - "Oh. More of you."
       - "Don't stare. I was a sorcerer once, you know."
@@ -127,7 +133,6 @@ situations:
   # Every visit gets two tips: this one always, then one from `tip`.
   safety:
     motion: lecture
-    led: talking
     lines:
       - "Hands, arms, feet and legs stay inside the vehicle. Ask me how I learned."
     then: tip
@@ -135,7 +140,6 @@ situations:
   # (shared rotation: no repeats until all have been said).
   tip:
     motion: lecture
-    led: talking
     lines:
       - "Stay seated, back against the seat, until the ride comes to a complete stop."
       - "Secure your hats, phones and anything loose. The ride keeps what it takes."
@@ -144,17 +148,14 @@ situations:
   # close can cut in between beats. Placeholder until the backstory is final.
   story:
     motion: storytelling
-    led: talking
     lines: ["I was the most feared sorcerer in the land."]
     then: story_2
   story_2:
     motion: nod
-    led: talking
     lines: ["Then a crow dropped a twig in my morning potion."]
     then: story_3
   story_3:
     motion: sigh
-    led: talking
     lines: ["One sip. Now I'm strings and painted wood. In an indestructible booth."]
   spell:
     motion: conjure
@@ -170,32 +171,27 @@ situations:
       - "Nothing. Of course."
       - "Still indestructible. Wonderful."
   mimic_start:
-    led: talking
     lines:
       - "Stop copying me. No, wait. I'll copy YOU."
       - "Let's see how YOU like it."
   mimic_end:
-    led: talking
     lines:
       - "Boring. Truly boring."
       - "Enough. My strings are tired."
   wave:
     motion: wave_back
-    led: talking
     lines:
       - "Yes, yes, hello. Put your arm down."
       - "Waving. How original."
       - "I'd wave back, but someone has my strings."
   too_close:
     motion: recoil
-    led: talking
     fx: FLASH alarm
     lines:
       - "Back up! This is my booth!"
       - "Personal space! I barely have any!"
   farewell:
     motion: nod
-    led: talking
     lines:
       - "Go on, then. Leave me here."
       - "Enjoy the ride. I'll be here. Forever."

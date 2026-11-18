@@ -19,7 +19,7 @@ output:
 # on Ulric's right side are mounted mirrored, so pulling is a LOWER angle:
 # they rest at 180 with invert: true.
 #
-# lear, rear (D9, D10): micro servos on the roof, each pulling a string tied
+# lear, rear (D10, D9 -- swapped from the bench test): micro servos on the roof, each pulling a string tied
 # to one of Ulric's ears. 0.0 = slack (head slumped), 1.0 = full pull (head
 # upright, facing straight ahead). Content doesn't move them directly; see
 # head: below.

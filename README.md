@@ -271,8 +271,8 @@ IDLE ─guest_arrived─► NOTICE ─► SAFETY ─► WATCHING ◄──► ST
 
 | Part | Arduino Uno pin |
 |------|-----------------|
-| Left ear servo (micro servo, string) signal | D9 |
-| Right ear servo (micro servo, string, mounted mirrored) signal | D10 |
+| Left ear servo (micro servo, string) signal | D10 |
+| Right ear servo (micro servo, string, mounted mirrored) signal | D9 |
 | Jaw servo (micro servo, direct drive) signal | D11 |
 | Left arm servo (MG996R, string spool) signal | D12 |
 | Right arm servo (MG996R, string spool, mounted mirrored) signal | D13 |

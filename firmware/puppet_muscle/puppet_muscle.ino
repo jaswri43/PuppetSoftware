@@ -23,9 +23,10 @@
 #include <FastLED.h>
 
 // ---------------------------------------------------------------- pins
-// Servo pins match the wiring team's bench test sketch.
-const uint8_t PIN_LEAR = 9;   // micro servo, string to the left ear
-const uint8_t PIN_REAR = 10;  // micro servo, string to the right ear (mounted mirrored)
+// Servo pins match the puppet as wired (the ears are the other way round
+// from the wiring team's bench test sketch).
+const uint8_t PIN_LEAR = 10;  // micro servo, string to the left ear
+const uint8_t PIN_REAR = 9;   // micro servo, string to the right ear (mounted mirrored)
 const uint8_t PIN_JAW  = 11;  // micro servo, direct drive
 const uint8_t PIN_LARM = 12;  // MG996R, left-arm spool
 const uint8_t PIN_RARM = 13;  // MG996R, right-arm spool (mounted mirrored). D13 is

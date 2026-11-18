@@ -55,7 +55,7 @@
 - **Power split:** all red (+5V) wires twisted together under the jack adapter's + screw; all ground wires under the − screw, including one wire to an Arduino GND pin. No lever connectors. The capacitor is optional, added only if servos twitch or LEDs glitch.
 - **Rules:** never connect the supply's 5V to the Arduino's 5V pin; servo power never goes through breadboard rails; the breadboard is only for signal wiring (the LED resistor).
 - **Small parts:** from the ELEGOO UNO R3 Super Starter Kit (jumper wires, breadboard, 330 Ω resistor, SG90).
-- **Pins (from the wiring team's bench test):** left ear D9, right ear D10, jaw D11, left arm D12, right arm D13, LED data D6 through a 330 Ω resistor (the LED pin wasn't in the bench test; D6 is free). D13 is also the onboard LED, which the bootloader blinks on reset, so the right arm may twitch once at startup; move it to D5 if that's a problem.
+- **Pins (from the wiring team's bench test):** left ear D10, right ear D9 (swapped from the bench test to match the puppet as wired), jaw D11, left arm D12, right arm D13, LED data D6 through a 330 Ω resistor (the LED pin wasn't in the bench test; D6 is free). D13 is also the onboard LED, which the bootloader blinks on reset, so the right arm may twitch once at startup; move it to D5 if that's a problem.
 
 ## 7. Lights
 

@@ -44,17 +44,11 @@ If it can't find the Arduino, check the cable, or name the port:
 
 ## 3. Check and calibrate the hardware (once the puppet is built)
 
-Turn on the servo power supply first. Run one tool at a time.
+Turn on the servo power supply first. Check each part with the test modes in
+step 5: move every servo (**servo sliders**), check the lights (**LED test**),
+then calibrate.
 
-| What | Command |
-|---|---|
-| Test the lights (and servo jitter) | `.venv\Scripts\python tools\led_test.py` |
-| Move one servo at a time | `.venv\Scripts\python tools\servo_test.py` |
-| Move servos with sliders in a window | `.venv\Scripts\python tools\servo_sliders.py` |
-| Calibrate each servo | `.venv\Scripts\python tools\calibrate.py` |
-| Make Ulric do any action by hand (no camera) | `.venv\Scripts\python tools\puppeteer.py --backend serial` |
-
-**Calibrating:**
+**Calibrating** (`.venv\Scripts\python tools\calibrate.py`):
 1. Press `1`-`5` to pick a servo.
 2. Use the arrow keys to move it.
 3. Find **rest** first and press `r`. Then find the lowest safe angle and press
@@ -95,7 +89,108 @@ Turn on the servo power supply first. Run one tool at a time.
 
 ---
 
-## 5. Reading the debug window
+## 5. Test modes
+
+Every mode besides the show itself is a tool in `tools/`. Run one at a time,
+and close the show and anything else using the Arduino first (only one program
+can talk to it). They all send the servos to rest when they quit. If the
+Arduino isn't found, add `--port COM3` (use your port) to any of them.
+
+| Mode | What it's for | Camera? | Arduino? |
+|---|---|---|---|
+| [The show](#4-run-the-show) | The real thing | yes | optional |
+| [Puppeteer](#puppeteer-play-scenes-by-hand) | Play any scene, motion or guest event by hand | no | optional |
+| [Mimic only](#mimic-only) | Ulric copies your arms, no time limit | yes | optional |
+| [Servo sliders](#servo-sliders) | Drag a slider to move each servo | no | yes |
+| [Servo test](#servo-test) | Sweep one servo back and forth, or type angles | no | yes |
+| [Calibrate](#3-check-and-calibrate-the-hardware-once-the-puppet-is-built) | Find and save each servo's rest / min / max | no | yes |
+| [LED test](#led-test) | Solid colors, each effect, and the servo jitter test | no | yes |
+| [Color picker](#color-picker) | Cycle through every color; Space stops on one | no | yes |
+
+"optional" means it runs without the Arduino and only pretends to send
+commands; add `--backend serial` to use the real puppet.
+
+### Puppeteer: play scenes by hand
+
+```
+.venv\Scripts\python tools\puppeteer.py --backend serial
+```
+
+Prints a menu. Type a number or a name and press Enter:
+- **Situations** play a scene straight away: line, movement and lights.
+- **Motions** play just the movement, with no line.
+- **Guest events** (`arrive`, `leave`, `wave`, `too_close`) act as if the
+  camera saw them, so the show's normal rules apply (e.g. a wave is ignored
+  during the safety talk).
+- `idle` sends him back to sleep, `menu` shows the list again, `quit` exits.
+
+Options: `--no-audio` (silent, but the jaw still moves), `--extras` (let him
+start stories, spells and tips on his own). Mimic is off here; use Mimic only.
+
+### Mimic only
+
+```
+.venv\Scripts\python tools\mimic_test.py --backend serial
+```
+
+Ulric holds his watching pose and copies your arms like a mirror (raise your right hand and he raises his left) for as long as
+you like: no lines, and it doesn't stop when you hold still. If nobody is in
+view for a second, his arms drop. The debug window shows the camera and how far
+up each arm is (0.00-1.00). `q` in the window quits. To tune it, change
+`mirror`, `wrist_range_sw` and `smoothing_s` under `mimic:` in
+`content/ulric/character.yaml`; the show uses the same settings.
+
+### Servo sliders
+
+```
+.venv\Scripts\python tools\servo_sliders.py
+```
+
+A window with a slider for each servo. Drag one, or click it and use the arrow
+keys to move 1° at a time. **Rest** buttons send one or all servos to rest.
+Sliders stay inside each servo's configured range; untick *Limit to configured
+range* for the full 0-180. Close the window to quit.
+
+### Servo test
+
+```
+.venv\Scripts\python tools\servo_test.py
+```
+
+Pick a servo by number, then `s` to sweep it slowly between two angles (Ctrl+C
+stops the sweep) or `a` to type angles one at a time. `q` quits.
+
+### LED test
+
+```
+.venv\Scripts\python tools\led_test.py
+```
+
+A menu: a solid color (RRGGBB or a color name from `character.yaml`), the
+`FIZZLE`, `RAINBOW` and `FLASH` effects, `OFF`, and the **jitter test**, which
+holds a servo still while the rainbow runs. If a servo twitches only during the
+rainbow, see the README. If red and green look swapped, the strip isn't GRB.
+
+### Color picker
+
+```
+.venv\Scripts\python tools\color_picker.py
+```
+
+Ulric sleeps in his idle pose while the lights go round the whole rainbow
+(about 24 s a lap).
+- **Space** stops on the current color and prints its code, e.g. `00FF00`.
+  Space again carries on.
+- **Left/Right** nudge the color while stopped.
+- **q** quits.
+
+Paste a code you like into `colors:` at the top of
+`content/ulric/character.yaml`. The idle / watching light is the
+`booth_blue`, `booth_purple` and `booth_pink` cycle.
+
+---
+
+## 6. Reading the debug window
 
 - **Top left:** whether a guest is there, what Ulric is doing (`show:`), and
   the gesture measurements.
@@ -112,7 +207,7 @@ Turn on the servo power supply first. Run one tool at a time.
 
 ---
 
-## 6. What Ulric does
+## 7. What Ulric does
 
 A normal visit goes in this order:
 **Notice → two safety tips → Watching**, then an extra (story, spell or
@@ -122,17 +217,17 @@ until he has used them all.
 
 | When | Show state | What he does | Lights | Example line |
 |---|---|---|---|---|
-| Nobody there | IDLE | Slumped asleep, head bobbing slowly as he breathes | Dim warm | *(silent)* |
-| A guest stands in the middle of the view for about 1 s | NOTICE | Wakes up, lifts his head to face them, and eyes them suspiciously | Amber | "Oh. More of you." |
-| Right after noticing | SAFETY | Wags a hand, looking at it, through two tips: "hands inside" every time, then one of the others | Amber | "Hands, arms, feet and legs stay inside the vehicle. Ask me how I learned." |
-| Between everything else | WATCHING | Head upright, slowly bobbing and glancing side to side, arms drifting | Dim warm | *(silent)* |
-| Every 10-15 s while the guest stays (never the same extra twice in a row) | STORY | Tells his story in three short beats, in order | Amber | "I was the most feared sorcerer in the land." ... "Then a crow dropped a twig in my morning potion." ... |
+| Nobody there | IDLE | Slumped asleep, head bobbing slowly as he breathes | Dim blue-purple-pink cycle | *(silent)* |
+| A guest stands in the middle of the view for about 1 s | NOTICE | Wakes up, lifts his head to face them, and eyes them suspiciously | Cycle, brighter | "Oh. More of you." |
+| Right after noticing | SAFETY | Wags a hand, looking at it, through two tips: "hands inside" every time, then one of the others | Cycle, brighter | "Hands, arms, feet and legs stay inside the vehicle. Ask me how I learned." |
+| Between everything else | WATCHING | Head upright, slowly bobbing and glancing side to side, arms drifting | Dim blue-purple-pink cycle | *(silent)* |
+| Every 10-15 s while the guest stays (never the same extra twice in a row) | STORY | Tells his story in three short beats, in order | Cycle, brighter | "I was the most feared sorcerer in the land." ... "Then a crow dropped a twig in my morning potion." ... |
 | | SPELL | Both arms up, shaking, then slumps when it fails | Rainbow, then fizzle | "Ancient powers, hear me! Unbind Ulric!" ... "Nothing. Of course." |
-| | TIP | Another safety tip he hasn't given this visit | Amber | "Secure your hats, phones and anything loose." |
-| On about 60% of visits, 5-12 s into watching (once per visit) | MIMIC | Copies the guest's arms like a mirror for up to 15 s; stops early once they hold still for 4 s | Amber while talking | "Stop copying me. No, wait. I'll copy YOU." ... "Boring. Truly boring." |
-| Guest waves | REACT | Waves back grudgingly, glancing at his hand | Amber | "Waving. How original." |
+| | TIP | Another safety tip he hasn't given this visit | Cycle, brighter | "Secure your hats, phones and anything loose." |
+| On about 60% of visits, 5-12 s into watching (once per visit) | MIMIC | Copies the guest's arms like a mirror for up to 15 s; stops early once they hold still for 4 s | Cycle, brighter while talking | "Stop copying me. No, wait. I'll copy YOU." ... "Boring. Truly boring." |
+| Guest waves | REACT | Waves back grudgingly, glancing at his hand | Cycle, brighter | "Waving. How original." |
 | Guest gets too close | REACT | Recoils: jerks upright, shakes his head, arms up | Red flash | "Back up! This is my booth!" |
-| Guest leaves (nobody in view for about 2 s) | FAREWELL | Nods | Amber | "Enjoy the ride. I'll be here. Forever." |
+| Guest leaves (nobody in view for about 2 s) | FAREWELL | Nods | Cycle, brighter | "Enjoy the ride. I'll be here. Forever." |
 | Guest raises both arms | *(no change)* | Nothing yet: detected but ignored until the team decides on a reaction | | |
 
 Whenever he talks, his jaw opens and closes with the line.
@@ -151,11 +246,11 @@ Whenever he talks, his jaw opens and closes with the line.
 - He never says two lines at once.
 
 The lines are **placeholders** until the real script is written. All of this
-is set in `content/ulric/character.yaml` (see step 8).
+is set in `content/ulric/character.yaml` (see step 9).
 
 ---
 
-## 7. Run the tests
+## 8. Run the tests
 
 ```
 .venv\Scripts\python -m pytest
@@ -166,7 +261,7 @@ It takes about a second and doesn't need any hardware. Everything should say
 
 ---
 
-## 8. Changing what Ulric says and does
+## 9. Changing what Ulric says and does
 
 | To change... | Edit |
 |---|---|
@@ -175,7 +270,7 @@ It takes about a second and doesn't need any hardware. Everything should say
 | How gestures are detected (e.g. how close is "too close") | `config/vision.yaml` |
 | Servo limits, serial port | `config/hardware.yaml` |
 
-After editing, run the tests (step 7), then restart the show. If a file has a
+After editing, run the tests (step 8), then restart the show. If a file has a
 mistake, the show won't start and the message says which file and setting to fix.
 
 ---

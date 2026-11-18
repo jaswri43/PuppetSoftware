@@ -271,8 +271,8 @@ IDLE ─guest_arrived─► NOTICE ─► SAFETY ─► WATCHING ◄──► ST
 
 | Part | Arduino Uno pin |
 |------|-----------------|
-| Left ear servo (micro servo, string) signal | D10 |
-| Right ear servo (micro servo, string, mounted mirrored) signal | D9 |
+| Left ear servo (micro servo, string, mounted mirrored) signal | D10 |
+| Right ear servo (micro servo, string) signal | D9 |
 | Jaw servo (micro servo, direct drive) signal | D11 |
 | Left arm servo (MG996R, string spool) signal | D12 |
 | Right arm servo (MG996R, string spool, mounted mirrored) signal | D13 |
@@ -283,8 +283,8 @@ IDLE ─guest_arrived─► NOTICE ─► SAFETY ─► WATCHING ◄──► ST
   forward), and pulling the left ear more than the right makes him look left.
 - Two MG996Rs pull the arm strings on spools. A full pull puts the hands at
   about eye level. The other two MG996Rs are spares and aren't connected.
-- The servos on Ulric's right side are mounted mirrored: they rest at 180 and
-  pull toward 0 (`invert: true`). All the string servos use the full 0-180
+- The left ear and right arm servos are mounted mirrored: they rest at 180
+  and pull toward 0 (`invert: true`). All the string servos use the full 0-180
   range, as in the wiring team's bench test.
 - The right arm is on D13, which is also the Uno's onboard LED. The
   bootloader blinks it on every reset (including each time the app opens the

@@ -55,7 +55,7 @@ then calibrate.
    `n` (min), then the highest safe angle and press `x` (max).
    - Ears and arms: rest = string slack but not loose. The shipped values
      come from the wiring team's bench test (rest 0, or 180 for the mirrored
-     right-side servos). If a servo buzzes or gets warm while resting, move
+     servos: left ear and right arm). If a servo buzzes or gets warm while resting, move
      its rest a few degrees off the end.
    - Ears: set both so the head hangs **level** at rest, and give both the
      same amount of lift at max, or every nod will also tilt.

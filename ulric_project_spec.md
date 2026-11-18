@@ -44,7 +44,7 @@
 - **Arms:** one string per hand, one MG996R each. Loose chain-link joints, so the arms move floppily and are rarely at their full 7.26 in extension. A full pull puts the hands at about eye level. Strings only pull; gravity lowers the arms. A little weight in the hands helps them fall naturally.
 - **Jaw:** micro servo inside the head (SG90-class, free), no string. Opens under the beard, synced to audio loudness. Closed at 90°; opens toward lower angles (45° natural full open, 62° half, 40° scream).
 - **Strings:** polycord (braided fishing line is the upgrade if stretch is a problem).
-- **Servo speed:** a full sweep takes about 0.5 s. The wiring team's bench test uses the full 0–180° on the string servos (0 = slack, 180 = full pull; the right-side servos are mounted mirrored, so slack is 180 and full pull is 0). If a servo buzzes or heats at an end, back it off a few degrees.
+- **Servo speed:** a full sweep takes about 0.5 s. The wiring team's bench test uses the full 0–180° on the string servos (0 = slack, 180 = full pull; the left-ear and right-arm servos are mounted mirrored, so slack is 180 and full pull is 0). If a servo buzzes or heats at an end, back it off a few degrees.
 - **Spools:** ear spool or horn size for the micro servos to be determined by testing. Arm spool size to be determined by testing a real arm (options considered: 3 in upright with a slot through the roof, or about 4.5 in flat). The jaw has no spool.
 
 ## 6. Electronics and power

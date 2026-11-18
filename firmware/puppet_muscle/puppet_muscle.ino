@@ -25,8 +25,8 @@
 // ---------------------------------------------------------------- pins
 // Servo pins match the puppet as wired (the ears are the other way round
 // from the wiring team's bench test sketch).
-const uint8_t PIN_LEAR = 10;  // micro servo, string to the left ear
-const uint8_t PIN_REAR = 9;   // micro servo, string to the right ear (mounted mirrored)
+const uint8_t PIN_LEAR = 10;  // micro servo, string to the left ear (mounted mirrored)
+const uint8_t PIN_REAR = 9;   // micro servo, string to the right ear
 const uint8_t PIN_JAW  = 11;  // micro servo, direct drive
 const uint8_t PIN_LARM = 12;  // MG996R, left-arm spool
 const uint8_t PIN_RARM = 13;  // MG996R, right-arm spool (mounted mirrored). D13 is
@@ -41,8 +41,8 @@ const uint8_t NUM_SERVOS = 5;
 // (tools/calibrate.py prints these lines for you). REST_JAW must be the
 // jaw's closed angle: the jaw starts closed on boot and the watchdog eases it
 // back to closed.
-const uint8_t REST_LEAR = 0;
-const uint8_t REST_REAR = 180;  // mirrored: slack is 180
+const uint8_t REST_LEAR = 180;  // mirrored: slack is 180
+const uint8_t REST_REAR = 0;
 const uint8_t REST_LARM = 0;
 const uint8_t REST_RARM = 180;  // mirrored: slack is 180
 const uint8_t REST_JAW  = 90;   // closed

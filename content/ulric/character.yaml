@@ -8,12 +8,20 @@ colors:
   booth_pink: "FF3CA0"    # while he talks; quiet, it's dimmed to show.led_quiet
   magic: "7D4CC9"    # purple: Ulric's own magic (reserved for spell moments)
   alarm: "E0584A"    # red: alarm
+  black: "000000"
+  demo_blue: "5E9FDF"
+  dark_red: "500000"
+  demo_gold: "FFC34A"
+  dark_pink: "5A103E"
+  candle_orange: "B84412"
 
 # Motions: keyframes per channel as [seconds, position]. Position 0.0 = rest
 # (strings slack: head slumped, hands down) to 1.0 = fully pulled (head
 # upright facing forward, hands at about eye level). Moves ease between
 # keyframes. loop: true repeats the motion (for idle movement).
-# The jaw isn't animated here: it follows the loudness of the line being said.
+# The jaw normally follows dialogue loudness; `jaw_open_s` adds a timed
+# full-open cue at the start; `jaw_cues` add timed full-open cues later.
+# Don't add the jaw to a motion.
 # Channels a motion doesn't list keep the current stance's pose.
 #
 # The head hangs from a string on each ear, so it has two channels:
@@ -67,6 +75,65 @@ motions:
     head: [[0, 1.0], [0.6, 0.1], [1.6, 0.1], [2.4, 0.9]]
     larm: [[0, 0.8], [0.3, 0.0]]
     rarm: [[0, 0.8], [0.3, 0.0]]
+  demo_still: # lifeless, slumped and motionless before the lightning strike
+    head: [[0, 0.0]]
+    tilt: [[0, 0.0]]
+    larm: [[0, 0.0]]
+    rarm: [[0, 0.0]]
+  demo_sleep: # remains asleep, gently bobbing its lowered head
+    loop: true
+    head: [[0, 0.05], [4.0, 0.13], [8.0, 0.05]]
+    tilt: [[0, 0.0]]
+    larm: [[0, 0.0]]
+    rarm: [[0, 0.0]]
+  demo_mimic: # stays upright and level, with a small, slow nod
+    loop: true
+    head: [[0, 0.9], [4.0, 0.98], [8.0, 0.9]]
+    tilt: [[0, 0.0]]
+  demo_jolt: # snap upright with both arms, then settle with his head still raised
+    head: [[0, 0.0], [0.12, 1.0], [0.8, 1.0], [1.4, 0.9]]
+    tilt: [[0, 0.0], [1.4, 0.0]]
+    larm: [[0, 0.0], [0.12, 0.8], [0.7, 0.8], [1.4, 0.0]]
+    rarm: [[0, 0.0], [0.12, 0.8], [0.7, 0.8], [1.4, 0.0]]
+  demo_greeting:
+    head: [[0, 0.9], [13.5, 0.9], [13.75, 0.5], [16.5, 0.5], [20.5, 0.9], [23.04, 0.9]]
+    tilt: [[0, 0.0], [13.5, 0.0], [13.75, -0.65], [16.5, -0.65], [20.5, 0.0], [23.04, 0.0]]
+    larm: [[0, 0.0], [6.0, 0.0], [6.8, 1.0], [13.3, 1.0], [13.5, 0.0], [23.04, 0.0]]
+    rarm: [[0, 0.0], [6.0, 0.0], [6.8, 0.5], [13.3, 0.5], [13.5, 0.0],
+           [18.25, 0.0], [18.37, 0.65], [18.57, 0.0], [23.04, 0.0]]
+  demo_backstory:
+    head: [[0, 0.9], [3.0, 0.9], [3.8, 0.98], [18.0, 0.98], [25.0, 0.98], [26.5, 0.7],
+           [28.5, 0.7], [29.8, 0.7], [30.3, 0.98], [34.22, 0.98]]
+    tilt: [[0, 0.0], [10.0, 0.0], [10.15, 0.65], [10.3, -0.65], [10.45, 0.65],
+           [10.6, -0.65], [10.8, 0.0], [18.0, 0.0], [25.0, 0.0], [26.5, -0.85],
+           [27.0, -0.85], [28.5, 0.85], [29.8, 0.85], [30.3, 0.0], [34.22, 0.0]]
+    larm: [[0, 0.0], [3.0, 0.0], [4.0, 1.0], [10.0, 1.0], [10.25, 0.0],
+           [27.0, 0.0], [28.5, 0.4], [29.8, 0.4], [30.3, 0.0], [34.22, 0.0]]
+    rarm: [[0, 0.0], [3.0, 0.0], [4.0, 1.0], [10.0, 1.0], [10.25, 0.0],
+           [25.0, 0.0], [26.5, 0.4], [29.8, 0.4], [30.3, 0.0], [34.22, 0.0]]
+  demo_ride_safety:
+    head: [[0, 0.98], [30.75, 0.98], [31.25, 0.1], [32.0, 0.1], [32.5, 0.98],
+           [35.0, 0.98], [42.0, 0.98], [60.885, 0.98]]
+    tilt: [[0, 0.0], [30.75, 0.0], [31.25, 1.0], [32.0, 1.0], [32.5, 0.0],
+           [37.0, 0.0], [37.3, -0.5], [38.2, -0.5], [39.0, 0.0], [60.885, 0.0]]
+    larm: [[0, 0.0], [14.9, 0.0], [15.0, 0.0], [15.6, 1.0], [17.0, 1.0],
+           [19.0, 0.2], [20.4, 0.2], [20.5, 0.0], [24.9, 0.0], [25.0, 0.0],
+           [26.0, 1.0], [30.75, 1.0], [30.9, 0.0], [33.0, 0.0], [35.0, 0.0],
+           [35.5, 0.35], [36.5, 0.25], [37.5, 0.4], [38.5, 0.25], [39.5, 0.4],
+           [40.5, 0.25], [41.5, 0.4], [42.0, 0.35], [44.0, 0.0], [48.15, 0.0],
+           [48.75, 1.0], [48.8, 1.0], [49.4, 0.0], [57.9, 0.0], [58.4, 0.0],
+           [58.52, 0.32], [58.68, 0.0], [59.0, 0.32], [59.16, 0.0],
+           [59.6, 0.32], [59.76, 0.0], [60.1, 0.32], [60.25, 0.0], [60.885, 0.0]]
+    rarm: [[0, 0.0], [3.0, 0.0], [3.55, 1.0], [3.6, 1.0], [4.15, 0.0],
+           [14.9, 0.0], [15.0, 0.0], [15.6, 1.0], [17.0, 1.0], [19.0, 0.2],
+           [20.4, 0.2], [20.5, 0.0], [24.9, 0.0], [25.0, 0.0], [26.0, 1.0],
+           [30.75, 1.0], [32.8, 1.0], [33.0, 0.0], [35.0, 0.0], [35.5, 0.35],
+           [36.0, 0.35], [37.0, 0.35], [37.2, 0.65], [37.4, 0.35], [37.6, 0.65],
+           [37.8, 0.35], [38.0, 0.65], [38.2, 0.35], [38.5, 0.4], [39.0, 0.28],
+           [40.0, 0.42], [41.0, 0.3], [42.0, 0.35], [44.0, 0.0], [48.15, 0.0], [48.75, 1.0],
+           [48.8, 1.0], [49.4, 0.0], [58.0, 0.0], [58.12, 0.32], [58.28, 0.0],
+           [58.7, 0.32], [58.86, 0.0], [59.3, 0.32], [59.46, 0.0],
+           [59.9, 0.32], [60.06, 0.0], [60.885, 0.0]]
 
 # Show behavior. States and rules are described in src/puppet/show/show.py.
 show:
@@ -77,9 +144,10 @@ show:
   # While he's quiet the stance light runs at led_quiet brightness; while a
   # line plays it fades up to the colors as written. A situation with its own
   # led or fx (spell, too_close) takes over the strip until it ends.
+  # Stances can also run looping ambience; idle is the intro's resting phase.
   led_quiet: 0.3
-  idle:     {pose: {head: 0.05}, loop: slump_bob, led: [booth_blue, booth_purple, booth_pink], led_cycle_s: 15.0}
-  watching: {pose: {head: 0.9}, loop: bob, led: [booth_blue, booth_purple, booth_pink], led_cycle_s: 15.0}
+  idle:     {pose: {head: 0.0}, led: booth_blue, fx: MOON, ambience: {file: demo_ambience.wav, volume: 0.5}}
+  watching: {pose: {head: 0.9}, led: demo_blue, fx: "AMBIENT demo_blue"}
   extras: [story, spell, tip]  # picked at random while a guest is waiting
   extra_gap_s: [10.0, 15.0]    # quiet time before each extra (random in this range)
   # Gesture -> situation. Reactions start from WATCHING; `interrupts` lists
@@ -114,16 +182,102 @@ show:
 
 # Situations: one beat of the show. Each plays one of its lines (random, no
 # repeats until all have been used) with an optional motion, led color and
-# fx (FIZZLE | RAINBOW | FLASH <color> | OFF), and ends when both the line and
-# the motion are done. `then` chains straight into another situation.
+# fx (FIZZLE | RAINBOW | FLASH | FADE | FADETO | FADEAMBIENT | CANDLE |
+# CANDLEOUT | CANDLEIN | SOLID | EDGEOUT | BATTLE | OFF), and ends when both the line
+# and motion are done. `then` chains into another situation.
 #
 # Lines are text, or {text: ..., file: name.wav} for a recording in
 # content/ulric/audio/. Text-only lines are silent stand-ins: the text shows
 # in the debug window and the jaw moves for about as long as it takes to say.
+# sound_loop repeats one non-dialogue WAV, leaving gap_s seconds of silence.
 #
 # PLACEHOLDER LINES: written to the spec's personality to test the show
 # flow. Replace with the real script.
 situations:
+  demo_intro:
+    duration_s: 5.0
+    motion: demo_still
+    fx: MOON
+    ambience: {file: demo_ambience.wav, volume: 0.5}
+    then: demo_lightning
+  demo_lightning:
+    motion: demo_jolt
+    fx: "LIGHTNING demo_blue"
+    sound:
+      - {file: thunder.wav, volume: 1.0}
+      - {file: UlricYell.wav, volume: 1.0}
+    jaw_open_s: 2.0
+    then: demo_greeting
+  demo_greeting:
+    motion: demo_greeting
+    lines:
+      - {text: "Ulric greeting", file: UlricGreeting.wav, volume: 1.0}
+    fx_cues:
+      - at_s: 13.5
+        fx: "FADE dark_red"
+    then: demo_backstory_wait
+  demo_backstory_wait:
+    duration_s: 2.0
+    then: demo_backstory
+  demo_backstory:
+    motion: demo_backstory
+    lines:
+      - {text: "Ulric backstory", file: UlricBackstory.wav, volume: 1.0}
+    fx_cues:
+      - at_s: 3.0
+        fx: "FADETO demo_gold"
+      - at_s: 10.0
+        fx: "EDGEOUT demo_gold"
+      - at_s: 18.25
+        fx: BATTLE
+      - at_s: 25.0
+        fx: "FADETO dark_pink"
+      - at_s: 28.0
+        fx: "FADEAMBIENT demo_blue"
+    then: demo_ride_safety_wait
+  demo_ride_safety_wait:
+    duration_s: 2.0
+    then: demo_ride_safety
+  demo_ride_safety:
+    motion: demo_ride_safety
+    lines:
+      - {text: "Ulric ride safety", file: UlricRideSafety.wav, volume: 1.0}
+    fx_cues:
+      - at_s: 30.75
+        fx: "FLASH dark_red"
+      - at_s: 48.15
+        fx: "LIGHTNING demo_blue"
+      - at_s: 51.0
+        fx: "CANDLE candle_orange"
+      - at_s: 53.0
+        fx: "CANDLEOUT candle_orange"
+      - at_s: 59.5
+        fx: "SOLID black"
+    sound_cues:
+      - at_s: 30.75
+        sound: {file: Scream.wav, volume: 1.0}
+    jaw_cues:
+      - at_s: 30.75
+        duration_s: 2.25
+    then: demo_sleep_transition
+  demo_sleep_transition:
+    motion: demo_sleep
+    fx: "OFF"
+    interaction_delay_s: 2.7
+    fx_cues:
+      - at_s: 0.615
+        fx: "CANDLEIN candle_orange"
+      - at_s: 2.615
+        fx: "FADEAMBIENT demo_blue"
+    sound_loop: {file: UlricSnore.wav, volume: 1.0, gap_s: 0.75}
+  demo_sleep:
+    motion: demo_sleep
+    fx: "AMBIENT demo_blue"
+    sound_loop: {file: UlricSnore.wav, volume: 1.0, gap_s: 0.75}
+  demo_wave_back:
+    motion: wave_back
+    lines:
+      - {text: "Ulric hello", file: UlricHello.wav, volume: 1.0}
   notice:
     motion: wake_up
     lines:
@@ -193,5 +347,4 @@ situations:
   farewell:
     motion: nod
     lines:
-      - "Go on, then. Leave me here."
-      - "Enjoy the ride. I'll be here. Forever."
+      - {text: "Goodbye", file: UlricGoodbye.wav, volume: 1.0}

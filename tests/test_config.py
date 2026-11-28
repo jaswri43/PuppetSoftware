@@ -2,7 +2,9 @@ import shutil
 
 import pytest
 
-from puppet.config import ConfigError, Fx, load_config, update_servo_value
+from puppet.config import (
+    AudioFile, ConfigError, Fx, FxCue, JawCue, SoundCue, SoundLoop, load_config, update_servo_value,
+)
 
 
 def copy_project(project_root, tmp_path):
@@ -21,6 +23,60 @@ def test_shipped_config_loads(project_root):
     ch = cfg.character
     assert {"notice", "safety", "farewell"} <= set(ch.situations)
     assert ch.situations["too_close"].fx == Fx("FLASH", ch.colors["alarm"])
+    assert ch.situations["demo_intro"].ambience == AudioFile(
+        project_root / "content" / "ulric" / "audio" / "demo_ambience.wav", 0.5,
+    )
+    assert ch.show.idle.ambience == ch.situations["demo_intro"].ambience
+    assert ch.show.idle.fx == Fx("MOON", None)
+    assert ch.show.idle.pose == {"head": 0.0}
+    assert ch.situations["demo_lightning"].sound == (
+        AudioFile(project_root / "content" / "ulric" / "audio" / "thunder.wav", 1.0),
+        AudioFile(project_root / "content" / "ulric" / "audio" / "UlricYell.wav", 1.0),
+    )
+    assert ch.situations["demo_greeting"].lines[0].volume == 1.0
+    assert ch.situations["demo_greeting"].fx_cues == (
+        FxCue(13.5, Fx("FADE", ch.colors["dark_red"])),
+    )
+    assert ch.situations["demo_greeting"].then == "demo_backstory_wait"
+    assert ch.situations["demo_backstory_wait"].duration_s == 2.0
+    assert ch.situations["demo_backstory_wait"].then == "demo_backstory"
+    assert ch.situations["demo_backstory"].lines[0].file.name == "UlricBackstory.wav"
+    assert ch.situations["demo_backstory"].fx_cues == (
+        FxCue(3.0, Fx("FADETO", ch.colors["demo_gold"])),
+        FxCue(10.0, Fx("EDGEOUT", ch.colors["demo_gold"])),
+        FxCue(18.25, Fx("BATTLE", None)),
+        FxCue(25.0, Fx("FADETO", ch.colors["dark_pink"])),
+        FxCue(28.0, Fx("FADEAMBIENT", ch.colors["demo_blue"])),
+    )
+    assert ch.situations["demo_backstory"].then == "demo_ride_safety_wait"
+    assert ch.situations["demo_ride_safety_wait"].duration_s == 2.0
+    assert ch.situations["demo_ride_safety_wait"].then == "demo_ride_safety"
+    ride_safety = ch.situations["demo_ride_safety"]
+    assert ride_safety.lines[0].file.name == "UlricRideSafety.wav"
+    assert ride_safety.fx_cues == (
+        FxCue(30.75, Fx("FLASH", ch.colors["dark_red"])),
+        FxCue(48.15, Fx("LIGHTNING", ch.colors["demo_blue"])),
+        FxCue(51.0, Fx("CANDLE", ch.colors["candle_orange"])),
+        FxCue(53.0, Fx("CANDLEOUT", ch.colors["candle_orange"])),
+        FxCue(59.5, Fx("SOLID", ch.colors["black"])),
+    )
+    assert ride_safety.then == "demo_sleep_transition"
+    assert ride_safety.sound_cues == (
+        SoundCue(30.75, AudioFile(project_root / "content" / "ulric" / "audio" / "Scream.wav", 1.0)),
+    )
+    assert ride_safety.jaw_cues == (JawCue(30.75, 2.25),)
+    sleep = ch.situations["demo_sleep_transition"]
+    assert sleep.interaction_delay_s == 2.7
+    assert sleep.fx_cues == (
+        FxCue(0.615, Fx("CANDLEIN", ch.colors["candle_orange"])),
+        FxCue(2.615, Fx("FADEAMBIENT", ch.colors["demo_blue"])),
+    )
+    assert sleep.sound_loop == SoundLoop(
+        AudioFile(project_root / "content" / "ulric" / "audio" / "UlricSnore.wav", 1.0), 0.75,
+    )
+    assert ch.situations["demo_sleep"].sound_loop == sleep.sound_loop
+    assert ch.situations["demo_wave_back"].lines[0].file.name == "UlricHello.wav"
+    assert ch.situations["farewell"].lines[0].file.name == "UlricGoodbye.wav"
     assert "arms_up" not in ch.show.reacts  # undecided in the spec, so ignored for now
 
 
@@ -62,6 +118,8 @@ def test_shipped_jaw_rests_closed(project_root):
         ("content/ulric/character.yaml", "wave: {situation: wave}", "guest_left: {situation: wave}",
          "only gestures can trigger reactions"),
         ("content/ulric/character.yaml", "then: spell_fail", "then: spell", "'then' chain loops back to 'spell'"),
+        ("content/ulric/character.yaml", "at_s: 13.5", "at_s: -1.0", "must be >= 0.0"),
+        ("content/ulric/character.yaml", "volume: 0.5", "volume: 1.5", "volume must be <= 1"),
         ("content/ulric/character.yaml", "extras: [story, spell, tip]", "extras: [story, dance]", "isn't an extra"),
         ("content/ulric/character.yaml", "left_arm: larm", "left_arm: jaw", "'jaw' follows the audio"),
         ("content/ulric/character.yaml", "chance: 0.6", "chance: 60", "mimic.chance must be <= 1"),
@@ -69,14 +127,14 @@ def test_shipped_jaw_rests_closed(project_root):
          "arm-down value must be larger"),
         ("content/ulric/character.yaml", "end: mimic_end", "end: mimic_finale", "unknown situation 'mimic_finale'"),
         ("content/ulric/character.yaml", "led_quiet: 0.3", "led_quiet: 30", "show.led_quiet must be <= 1"),
-        ("content/ulric/character.yaml", "led: [booth_blue, booth_purple, booth_pink]", "led: [booth_blue]",
+        ("content/ulric/character.yaml", "led: booth_blue, fx: MOON", "led: [booth_blue]",
          "a cycle needs at least two colors"),
-        ("content/ulric/character.yaml", "led: [booth_blue, booth_purple", "led: [booth_teal, booth_purple",
+        ("content/ulric/character.yaml", "led: booth_blue, fx: MOON", "led: [booth_teal, booth_purple]",
          "unknown color 'booth_teal'"),
-        ("content/ulric/character.yaml", "booth_pink], led_cycle_s: 15.0}", "booth_pink]}",
-         "idle.led_cycle_s is missing"),
-        ("content/ulric/character.yaml", "led: [booth_blue, booth_purple, booth_pink], led_cycle_s",
-         "led: booth_blue, led_cycle_s", "only applies when led is a list"),
+        ("content/ulric/character.yaml", "led: booth_blue, fx: MOON",
+         "led: [booth_blue, booth_purple], fx: MOON", "can't be combined with a led color cycle"),
+        ("content/ulric/character.yaml", "led: booth_blue, fx: MOON",
+         "led: booth_blue, led_cycle_s: 15.0, fx: MOON", "only applies when led is a list"),
     ],
 )
 def test_bad_config_fails_with_clear_message(project_root, tmp_path, file, old, new, message):

@@ -2,7 +2,7 @@
 # shoulder width, so thresholds work the same near or far from the camera.
 
 camera:
-  source: 0              # webcam index or path to a video file (override with --source)
+  source: 1              # webcam index or path to a video file (override with --source)
   width: 1280
   height: 720
   mirror_display: true   # display only; classification always uses unmirrored coordinates

@@ -19,7 +19,10 @@ WATCHING, Ulric copies the guest's arms for up to `duration_s`, ending early
 once their arms have been still for `still_s`. Once per visit. Optional start
 and end situations play a line as it begins and ends. Waves are ignored
 during it; reactions may interrupt it if their `interrupts:` list "mimic".
-  - one audio player, so lines never overlap
+  - dialogue lines never overlap; ambience and one-shot sounds can layer beneath them
+
+The blank-Enter demo ends in SLEEP. A guest wave triggers UlricHello.wav and then
+persistent arm mimic; guest-left returns him to sleep.
 
 Each situation plays a line, an optional motion and optional lights together,
 and ends when both the line and the motion have finished. All content lives
@@ -32,10 +35,10 @@ import logging
 import random
 from enum import Enum
 
-from puppet.config import CharacterConfig, Line, Stance
-from puppet.events import GUEST_ARRIVED, GUEST_LEFT, Event
+from puppet.config import CharacterConfig, JawCue, Line, SoundCue, Stance
+from puppet.events import GUEST_ARRIVED, GUEST_LEFT, WAVE, Event
 from puppet.output.rig import Rig
-from puppet.show.audio import AudioPlayer, Clip, load_clip
+from puppet.show.audio import AudioPlayer, Clip, MicrophoneInput, load_clip
 from puppet.show.mimic import MimicTracker
 from puppet.show.motion import sample
 from puppet.vision.pose import PoseFrame
@@ -76,6 +79,7 @@ class State(Enum):
     SPELL = "spell"
     TIP = "tip"
     MIMIC = "mimic"
+    SLEEP = "sleep"
     FAREWELL = "farewell"
 
 
@@ -97,11 +101,12 @@ AFTER_REACT_PAUSE_S = 3.0
 
 class Show:
     def __init__(self, character: CharacterConfig, rig: Rig, audio: AudioPlayer, now: float,
-                 rng: random.Random | None = None):
+                 rng: random.Random | None = None, microphone: MicrophoneInput | None = None):
         self.c = character
         self.cfg = character.show
         self.rig = rig
         self.audio = audio
+        self.microphone = microphone
         self.rng = rng or random.Random()
         self.clips: dict[Line, Clip] = {
             line: load_clip(line) for sit in character.situations.values() for line in sit.lines
@@ -110,6 +115,7 @@ class Show:
         self._last_line: dict[str, Line] = {}
         self._t0 = now  # phase origin for looping motions
         self._led_override = False  # the current situation set its own led / fx, so leave the strip alone
+        self._stance_fx_key = None
         self._glow = 0.0            # stance light, 0.0 = quiet brightness to 1.0 = talking brightness
         self._last_drive = now
 
@@ -117,6 +123,8 @@ class Show:
         self.situation: str | None = None  # playing now
         self.line: str | None = None       # text of the line playing now
         self._motion_start = 0.0
+        self._jaw_open_until = 0.0
+        self._jaw_cue_index = 0
         self._next_extra = 0.0
         self._last_extra: str | None = None  # not repeated back to back when there's a choice
         self.mimic = MimicTracker(self.cfg.mimic) if self.cfg.mimic else None
@@ -124,12 +132,26 @@ class Show:
         self._mimic_due = 0.0
         self._mimicking = False     # copying the guest's arms right now
         self._mimic_start = 0.0
+        self._demo_session_active = False
+        self._demo_interaction_active = False
+        self._single_demo_part = False
+        self._sleep_interaction_ready_at = 0.0
+        self._wake_to_mimic = False
         self._enter(State.IDLE, now)
 
     # ------------------------------------------------------------ inputs
 
     def handle(self, event: Event, now: float) -> None:
         name = event.name
+        if self._demo_session_active:
+            if (name == GUEST_LEFT and self._demo_interaction_active
+                    and self.state not in (State.SLEEP, State.FAREWELL)):
+                self._enter(State.FAREWELL, now)
+            elif (name == WAVE and self.state is State.SLEEP and self._demo_interaction_active
+                  and now >= self._sleep_interaction_ready_at):
+                self._wake_to_mimic = True
+                self._enter(State.REACT, now, "demo_wave_back")
+            return
         if name == GUEST_LEFT:
             if self.state not in (State.IDLE, State.FAREWELL):
                 self._enter(State.FAREWELL, now)
@@ -145,23 +167,36 @@ class Show:
 
     def observe(self, pose: PoseFrame | None, now: float) -> None:
         """The primary guest's pose, once per vision frame (used by mimic mode)."""
-        if self._mimicking:
+        if self._mimicking and self.mimic is not None:
             self.mimic.observe(pose, now)
 
     def tick(self, now: float) -> None:
         """Once per main-loop tick: move the state machine on if it's time, then drive the rig."""
         # At most one of these happens per tick, checked in this order:
-        if self.situation is not None and self._situation_done(now):
+        if self.situation is not None and self.state is not State.SLEEP and self._situation_done(now):
             # The current beat finished: play the next one in its `then:` chain,
             # or move on to the state that follows this one.
             then = self.c.situations[self.situation].then
-            if then is not None:
-                self._play(then, now)
+            if self._single_demo_part:
+                self._single_demo_part = False
+                self._enter(State.IDLE, now)
+            elif then is not None:
+                if then == "demo_sleep_transition" and self._demo_session_active:
+                    self._demo_interaction_active = True
+                    self._enter(State.SLEEP, now, then)
+                else:
+                    self._play(then, now)
+            elif self._wake_to_mimic:
+                self._wake_to_mimic = False
+                self._enter(State.MIMIC, now)
             elif self._mimicking:
                 self.situation = self.line = None  # the start line is done; keep mimicking
+            elif self._demo_session_active:
+                self._demo_interaction_active = True
+                self._enter(State.SLEEP, now)
             else:
                 self._enter(AFTER[self.state], now)
-        elif self._mimicking and self.situation is None and self._mimic_over(now):
+        elif self._mimicking and not self._demo_session_active and self.situation is None and self._mimic_over(now):
             # Mimic ran out of time or the guest stood still: say the end line, if any.
             self._mimicking = False
             end = self.cfg.mimic.end
@@ -176,11 +211,16 @@ class Show:
             choices = [x for x in self.cfg.extras if x != self._last_extra] or list(self.cfg.extras)
             self._last_extra = self.rng.choice(choices)
             self._enter(State(self._last_extra), now)
+        self._run_fx_cues(now)
+        self._run_jaw_cues(now)
+        self._run_sound_cues(now)
         self._drive(now)
 
     def stop(self) -> None:
-        """Shutdown: silence the current line."""
-        self.audio.stop()
+        """Shutdown: stop every audio track and release the output device."""
+        if self.microphone is not None:
+            self.microphone.close()
+        self.audio.close()
 
     # ------------------------------------------------------------ manual control (tools/puppeteer.py)
 
@@ -193,8 +233,41 @@ class Show:
             raise KeyError(f"no situation called {situation!r}")
         self._enter(State.REACT, now, situation)
 
+    def start_demo(self, now: float) -> None:
+        """Start the full demo routine and its sleep-to-wave interaction loop."""
+        if self._demo_session_active and not self._demo_interaction_active:
+            log.info("demo sequence is already running")
+            return
+        self._demo_session_active = True
+        self._demo_interaction_active = False
+        self._single_demo_part = False
+        self._wake_to_mimic = False
+        self.perform("demo_intro", now)
+
+    def start_demo_part(self, situation: str, now: float) -> None:
+        """Play only one of the demo's three dialogue scenes, then return to idle."""
+        if situation not in ("demo_greeting", "demo_backstory", "demo_ride_safety"):
+            raise ValueError(f"{situation!r} is not a standalone demo scene")
+        self._demo_session_active = False
+        self._demo_interaction_active = False
+        self._single_demo_part = True
+        self._wake_to_mimic = False
+        self.perform(situation, now)
+
+    def start_interaction(self, now: float) -> None:
+        """Start the sleep/wave/mimic interaction without playing the demo scenes."""
+        self._demo_session_active = True
+        self._demo_interaction_active = True
+        self._single_demo_part = False
+        self._wake_to_mimic = False
+        self._enter(State.SLEEP, now, "demo_sleep")
+
     def reset(self, now: float) -> None:
         """Go straight back to IDLE (no farewell), cutting off whatever is happening."""
+        self._demo_session_active = False
+        self._demo_interaction_active = False
+        self._single_demo_part = False
+        self._wake_to_mimic = False
         self._enter(State.IDLE, now)
 
     # ------------------------------------------------------------ internals
@@ -207,13 +280,31 @@ class Show:
         if state is not self.state:
             log.info("show: %s -> %s", self.state.value, state.value)
         previous = self.state
-        self.audio.stop()  # anything still playing was interrupted
+        if state is State.IDLE:
+            self.audio.stop_all()
+            if self.cfg.idle.ambience is not None:
+                ambience = self.cfg.idle.ambience
+                self.audio.play_ambience(ambience.path, ambience.volume)
+        else:
+            self.audio.stop_transients()
+            if previous is State.IDLE:
+                next_situation = situation or state.value
+                if next_situation not in self.c.situations or self.c.situations[next_situation].ambience is None:
+                    self.audio.stop_ambience()
+        if self.microphone is not None:
+            if state is State.MIMIC and self._demo_session_active:
+                self.microphone.start()
+            else:
+                self.microphone.stop()
         self.state = state
         self.situation = self.line = None
+        self._jaw_open_until = 0.0
         self._mimicking = False
         self._led_override = False  # back to the stance light (sent by _drive; that also ends any effect)
         if state is State.IDLE:
             self._mimic_ready = False
+        elif state is State.FAREWELL:
+            self._wake_to_mimic = False
         elif state is State.NOTICE and self.mimic is not None:
             self._mimic_ready = self.rng.random() < self.cfg.mimic.chance  # decided once per visit
 
@@ -232,24 +323,79 @@ class Show:
             self._mimic_ready = False  # once per visit
             self._mimicking = True
             self._mimic_start = now
-            self.mimic.reset(now)
-            if self.cfg.mimic.start is not None:
-                self._play(self.cfg.mimic.start, now)
+            if self.mimic is not None:
+                self.mimic.reset(now)
+                if self.cfg.mimic.start is not None and not self._demo_session_active:
+                    self._play(self.cfg.mimic.start, now)
+            else:
+                log.warning("mimic started without pose tracking; arms will stay at rest")
+        elif state is State.SLEEP:
+            self._wake_to_mimic = False
+            delay = self.c.situations[situation].interaction_delay_s if situation is not None else None
+            self._sleep_interaction_ready_at = now + (delay or 0.0)
+            self._play(situation or "demo_sleep", now)
         else:
             self._play(situation or state.value, now)
 
     def _play(self, name: str, now: float) -> None:
         sit = self.c.situations[name]
-        line = self._pick(name, sit.lines)
-        self.situation, self.line = name, line.text
-        self.audio.play(self.clips[line], now)
+        line = self._pick(name, sit.lines) if sit.lines else None
+        self.situation, self.line = name, line.text if line is not None else None
+        if line is not None:
+            self.audio.play(self.clips[line], now, line.volume)
+        else:
+            self.audio.stop()
+        if sit.ambience is not None:
+            self.audio.play_ambience(sit.ambience.path, sit.ambience.volume)
+        for sound in sit.sound:
+            self.audio.play_effect(sound.path, sound.volume)
+        if sit.sound_loop is not None:
+            self.audio.play_looping_effect(
+                sit.sound_loop.sound.path, sit.sound_loop.sound.volume, sit.sound_loop.gap_s,
+            )
         self._motion_start = now
+        self._fx_cue_index = 0
+        self._jaw_cue_index = 0
+        self._sound_cue_index = 0
+        self._jaw_open_until = now + sit.jaw_open_s if sit.jaw_open_s is not None else 0.0
         self._led_override = sit.led is not None or sit.fx is not None
         if sit.led is not None:
             self.rig.set_led(sit.led)
         if sit.fx is not None:
             self.rig.fx(sit.fx.name, sit.fx.color)
-        log.info("say [%s] %s", name, line.text)
+        log.info("play [%s]%s", name, f" {line.text}" if line is not None else "")
+
+    def _run_fx_cues(self, now: float) -> None:
+        if self.situation is None:
+            return
+        cues = self.c.situations[self.situation].fx_cues
+        elapsed = now - self._motion_start
+        while self._fx_cue_index < len(cues) and elapsed >= cues[self._fx_cue_index].at_s:
+            cue = cues[self._fx_cue_index]
+            self.rig.fx(cue.fx.name, cue.fx.color)
+            self._led_override = True
+            self._stance_fx_key = None
+            self._fx_cue_index += 1
+
+    def _run_jaw_cues(self, now: float) -> None:
+        if self.situation is None:
+            return
+        cues = self.c.situations[self.situation].jaw_cues
+        elapsed = now - self._motion_start
+        while self._jaw_cue_index < len(cues) and elapsed >= cues[self._jaw_cue_index].at_s:
+            cue: JawCue = cues[self._jaw_cue_index]
+            self._jaw_open_until = max(self._jaw_open_until, self._motion_start + cue.at_s + cue.duration_s)
+            self._jaw_cue_index += 1
+
+    def _run_sound_cues(self, now: float) -> None:
+        if self.situation is None:
+            return
+        cues = self.c.situations[self.situation].sound_cues
+        elapsed = now - self._motion_start
+        while self._sound_cue_index < len(cues) and elapsed >= cues[self._sound_cue_index].at_s:
+            cue: SoundCue = cues[self._sound_cue_index]
+            self.audio.play_effect(cue.sound.path, cue.sound.volume)
+            self._sound_cue_index += 1
 
     def _pick(self, name: str, lines: tuple[Line, ...]) -> Line:
         """Random line, no repeats until every line has been used, never the same twice in a row."""
@@ -269,8 +415,14 @@ class Show:
     def _situation_done(self, now: float) -> bool:
         if self.audio.playing(now):
             return False
-        motion = self.c.situations[self.situation].motion
-        return motion is None or now - self._motion_start >= self.c.motions[motion].duration
+        sit = self.c.situations[self.situation]
+        motion_done = sit.motion is None or now - self._motion_start >= self.c.motions[sit.motion].duration
+        duration_done = sit.duration_s is None or now - self._motion_start >= sit.duration_s
+        jaw_done = sit.jaw_open_s is None or now - self._motion_start >= sit.jaw_open_s
+        jaw_cues_done = not sit.jaw_cues or now - self._motion_start >= max(
+            cue.at_s + cue.duration_s for cue in sit.jaw_cues
+        )
+        return motion_done and duration_done and jaw_done and jaw_cues_done
 
     def _drive(self, now: float) -> None:
         """Set every rig channel: stance pose, then its loop, then the situation's motion; jaw from audio.
@@ -286,15 +438,32 @@ class Show:
         motion = self.c.situations[self.situation].motion if self.situation else None
         if motion is not None:
             targets.update(sample(self.c.motions[motion], now - self._motion_start))
-        if self._mimicking:
+        if self._mimicking and self.mimic is not None:
             targets.update(self.mimic.targets)
+        if self._mimicking and self._demo_session_active:
+            targets.update(sample(self.c.motions["demo_mimic"], now - self._mimic_start))
         level = self.audio.level(now)
-        targets[self.cfg.jaw_channel] = level if level >= self.cfg.jaw_threshold else 0.0
+        if self._mimicking and not self.audio.playing(now) and self.microphone is not None:
+            level = self.microphone.level
+        if self.situation is not None and self.c.situations[self.situation].sound_loop is not None:
+            level = self.audio.loop_level()
+        if now < self._jaw_open_until:
+            targets[self.cfg.jaw_channel] = 1.0
+        else:
+            targets[self.cfg.jaw_channel] = level if level >= self.cfg.jaw_threshold else 0.0
         dt, self._last_drive = max(0.0, now - self._last_drive), now
         talking = 1.0 if self.audio.playing(now) else 0.0
         step = dt / LED_GLOW_S
         self._glow = min(talking, self._glow + step) if talking > self._glow else max(talking, self._glow - step)
-        if not self._led_override:
+        if self._led_override:
+            self._stance_fx_key = None
+        elif stance.fx is not None:
+            key = (self.state, stance.fx)
+            if key != self._stance_fx_key:
+                self.rig.fx(stance.fx.name, stance.fx.color)
+                self._stance_fx_key = key
+        else:
+            self._stance_fx_key = None
             color = cycle_color(stance.led_cycle, stance.led_cycle_s, now - self._t0) if stance.led_cycle else stance.led
             quiet = self.cfg.led_quiet
             # Rounded so a fade is a handful of serial lines, not one every tick.

@@ -42,10 +42,10 @@ output:
 # at rest, back its rest off a few degrees (tools/calibrate.py). Keep REST_*
 # in firmware/puppet_muscle/puppet_muscle.ino in sync.
 servos:
-  lear: {cmd: LEAR, rest: 180, min: 0, max: 180, invert: true}
-  rear: {cmd: REAR, rest: 0, min: 0, max: 180, invert: false}
-  larm: {cmd: LARM, rest: 0, min: 0, max: 180, invert: false}
-  rarm: {cmd: RARM, rest: 180, min: 0, max: 180, invert: true}
+  lear: {cmd: LEAR, rest: 130, min: 0, max: 130, invert: true}
+  rear: {cmd: REAR, rest: 40, min: 40, max: 180, invert: false}
+  larm: {cmd: LARM, rest: 15, min: 15, max: 180, invert: false}
+  rarm: {cmd: RARM, rest: 170, min: 0, max: 170, invert: true}
   jaw:  {cmd: JAW,  rest: 90, min: 45, max: 90, invert: true}
 
 # The head hangs from the two ear strings. Content animates two virtual

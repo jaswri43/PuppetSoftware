@@ -50,6 +50,8 @@ def run(bench: Bench) -> None:
     bottom.grid(row=len(angles), column=0, columnspan=4, sticky="we", padx=12, pady=8)
     tk.Checkbutton(bottom, text="Limit to configured range", variable=limit, command=apply_limits).pack(side="left")
     tk.Button(bottom, text="All to rest", command=lambda: [rest(n) for n in angles]).pack(side="right")
+    root.bind_all("<KeyPress-q>", lambda _event: root.quit())
+    root.bind_all("<KeyPress-Q>", lambda _event: root.quit())
     replies = tk.Label(root, justify="left", anchor="w", font=("Consolas", 9))
     replies.grid(row=len(angles) + 1, column=0, columnspan=4, sticky="we", padx=12, pady=(0, 8))
     apply_limits()

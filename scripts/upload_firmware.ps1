@@ -5,6 +5,7 @@ Compile the firmware and flash it to the Arduino Uno. Run setup.bat -Firmware on
     .\upload_firmware.bat -Port COM3    or name it
 
 Close anything using the port first (run.bat, the bench tools, a serial monitor).
+The Windows upload_firmware.bat wrapper starts the live show after a successful upload.
 #>
 param([string]$Port)
 

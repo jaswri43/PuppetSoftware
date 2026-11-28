@@ -118,8 +118,13 @@ def run(bench: Bench) -> None:
 
 
 def print_firmware_rests(bench: Bench) -> None:
-    """The firmware keeps its own copy of the rest angles (used on boot and by its watchdog)."""
-    print("\nRest angles for firmware/puppet_muscle/puppet_muscle.ino (re-upload after changing):")
+    """Show saved calibration and the subset that must be copied to firmware."""
+    print("\nSaved calibration in config/hardware.yaml:")
+    print(f"{'servo':<6} {'min':>3} {'rest':>4} {'max':>3}")
+    for name, s in bench.servos.items():
+        print(f"{name:<6} {s.min:>3} {s.rest:>4} {s.max:>3}")
+    print("\nOnly rest angles are duplicated in firmware/puppet_muscle/puppet_muscle.ino "
+          "(re-upload after changing):")
     for s in bench.servos.values():
         print(f"const uint8_t {'REST_' + s.cmd:<9} = {s.rest};")
 

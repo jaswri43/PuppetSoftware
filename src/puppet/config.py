@@ -163,6 +163,13 @@ class VisionConfig:
 class Line:
     text: str
     file: Path | None  # WAV in content/<theme>/audio/; None = silent stand-in
+    volume: float = 1.0
+
+
+@dataclass(frozen=True)
+class AudioFile:
+    path: Path
+    volume: float = 1.0
 
 
 @dataclass(frozen=True)
@@ -182,25 +189,60 @@ class Fx:
 
 
 @dataclass(frozen=True)
+class FxCue:
+    at_s: float
+    fx: Fx
+
+
+@dataclass(frozen=True)
+class JawCue:
+    at_s: float
+    duration_s: float
+
+
+@dataclass(frozen=True)
+class SoundCue:
+    at_s: float
+    sound: AudioFile
+
+
+@dataclass(frozen=True)
+class SoundLoop:
+    sound: AudioFile
+    gap_s: float
+
+
+@dataclass(frozen=True)
 class Situation:
-    """One beat of the show: a line, a motion and lights, played together."""
+    """One beat of the show: audio, motion and lights, played together."""
 
     lines: tuple[Line, ...]
     motion: str | None
     led: str | None  # RRGGBB, set when it starts
     fx: Fx | None    # started after led
     then: str | None  # situation that follows straight on (e.g. spell -> spell_fail)
+    duration_s: float | None = None
+    interaction_delay_s: float | None = None
+    ambience: AudioFile | None = None
+    sound: tuple[AudioFile, ...] = ()
+    jaw_open_s: float | None = None
+    fx_cues: tuple[FxCue, ...] = ()
+    jaw_cues: tuple[JawCue, ...] = ()
+    sound_cues: tuple[SoundCue, ...] = ()
+    sound_loop: SoundLoop | None = None
 
 
 @dataclass(frozen=True)
 class Stance:
-    """What Ulric does between situations."""
+    """What Ulric does between situations, including optional looping ambience."""
 
     pose: dict[str, float]
     loop: str | None  # motion played on repeat over the pose
     led: str          # RRGGBB (the first color of led_cycle, when there is one)
     led_cycle: tuple[str, ...] = ()  # RRGGBB colors the light blends through on a loop
     led_cycle_s: float = 0.0         # one trip through led_cycle and back to its first color
+    fx: Fx | None = None
+    ambience: AudioFile | None = None
 
 
 @dataclass(frozen=True)
@@ -519,7 +561,7 @@ def load_character(path: Path, channels: set[str]) -> CharacterConfig:
 
     motions = _load_motions(d, w, channels, jaw)
     situations = _load_situations(d, w, path.parent / "audio", colors, motions)
-    show = _load_show(show_d, shw, channels, jaw, colors, motions, situations)
+    show = _load_show(show_d, shw, channels, jaw, colors, motions, situations, path.parent / "audio")
     return CharacterConfig(_get(d, "name", str, w), colors, motions, situations, show)
 
 
@@ -582,20 +624,98 @@ def _keyframes(keys: Any, lo: float, label: str) -> tuple[tuple[float, float], .
 
 def _load_situations(d: dict, w: str, audio_dir: Path, colors: dict[str, str],
                      motions: dict[str, Motion]) -> dict[str, Situation]:
-    """situations: name -> {lines: [...], motion, led, fx, then} (all but lines optional)."""
+    """situations: name -> audio, motion, lights and optional timed hold."""
     sits_d, sw = _sub(d, "situations", w)
     situations: dict[str, Situation] = {}
     for name, sd in sits_d.items():
         sdw = _label(sw, name)
-        lines_raw = _get(sd, "lines", list, sdw)
-        if not lines_raw:
-            raise ConfigError(f"{_label(sdw, 'lines')} needs at least one line")
+        lines_raw = _get(sd, "lines", list, sdw) if "lines" in sd else []
+        duration_s = _num(sd, "duration_s", sdw, lo=0.1) if "duration_s" in sd else None
+        interaction_delay_s = (
+            _num(sd, "interaction_delay_s", sdw, lo=0.0) if "interaction_delay_s" in sd else None
+        )
+        jaw_open_s = _num(sd, "jaw_open_s", sdw, lo=0.1) if "jaw_open_s" in sd else None
+        if not lines_raw and duration_s is None and jaw_open_s is None and "motion" not in sd:
+            raise ConfigError(f"{sdw} needs lines, a motion, duration_s, or jaw_open_s")
+
+        ambience = _audio_file(sd["ambience"], _label(sdw, "ambience"), audio_dir) if "ambience" in sd else None
+        sounds: tuple[AudioFile, ...] = ()
+        if "sound" in sd:
+            sound_raw = sd["sound"]
+            sound_values = (sound_raw,) if isinstance(sound_raw, (str, dict)) else sound_raw
+            if not isinstance(sound_values, (list, tuple)) or not sound_values:
+                raise ConfigError(f"{_label(sdw, 'sound')} must name one or more WAV files")
+            sounds = tuple(
+                _audio_file(value, _label(sdw, "sound") if len(sound_values) == 1
+                            else f"{_label(sdw, 'sound')}[{i}]", audio_dir)
+                for i, value in enumerate(sound_values)
+            )
+
+        fx_cues_raw = _get(sd, "fx_cues", list, sdw) if "fx_cues" in sd else []
+        fx_cues: list[FxCue] = []
+        previous_cue_s = -1.0
+        for i, cue in enumerate(fx_cues_raw):
+            cw = f"{_label(sdw, 'fx_cues')}[{i}]"
+            if not isinstance(cue, dict):
+                raise ConfigError(f"{cw} must be a mapping")
+            at_s = _num(cue, "at_s", cw, lo=0.0)
+            if at_s <= previous_cue_s:
+                raise ConfigError(f"{cw}.at_s must be greater than the previous cue time")
+            previous_cue_s = at_s
+            fx_cues.append(FxCue(at_s, _fx(_get(cue, "fx", str, cw), colors, _label(cw, "fx"))))
+
+        sound_cues_raw = _get(sd, "sound_cues", list, sdw) if "sound_cues" in sd else []
+        sound_cues: list[SoundCue] = []
+        previous_cue_s = -1.0
+        for i, cue in enumerate(sound_cues_raw):
+            cw = f"{_label(sdw, 'sound_cues')}[{i}]"
+            if not isinstance(cue, dict):
+                raise ConfigError(f"{cw} must be a mapping")
+            at_s = _num(cue, "at_s", cw, lo=0.0)
+            if at_s <= previous_cue_s:
+                raise ConfigError(f"{cw}.at_s must be greater than the previous cue time")
+            previous_cue_s = at_s
+            sound = _audio_file(_get(cue, "sound", dict, cw), _label(cw, "sound"), audio_dir)
+            sound_cues.append(SoundCue(at_s, sound))
+
+        sound_loop = None
+        if "sound_loop" in sd:
+            loop_raw = _get(sd, "sound_loop", dict, sdw)
+            loop_label = _label(sdw, "sound_loop")
+            sound_loop = SoundLoop(
+                _audio_file(loop_raw, loop_label, audio_dir),
+                _num(loop_raw, "gap_s", loop_label, lo=0.0) if "gap_s" in loop_raw else 0.0,
+            )
+
+        jaw_cues_raw = _get(sd, "jaw_cues", list, sdw) if "jaw_cues" in sd else []
+        jaw_cues: list[JawCue] = []
+        previous_cue_s = -1.0
+        for i, cue in enumerate(jaw_cues_raw):
+            cw = f"{_label(sdw, 'jaw_cues')}[{i}]"
+            if not isinstance(cue, dict):
+                raise ConfigError(f"{cw} must be a mapping")
+            at_s = _num(cue, "at_s", cw, lo=0.0)
+            if at_s <= previous_cue_s:
+                raise ConfigError(f"{cw}.at_s must be greater than the previous cue time")
+            previous_cue_s = at_s
+            duration_s = _num(cue, "duration_s", cw, lo=0.1)
+            jaw_cues.append(JawCue(at_s, duration_s))
+
         situations[name] = Situation(
             lines=tuple(_line(ld, f"{sdw}.lines[{i}]", audio_dir) for i, ld in enumerate(lines_raw)),
             motion=_ref(sd["motion"], motions, "motion", _label(sdw, "motion")) if "motion" in sd else None,
             led=colors[_ref(sd["led"], colors, "color", _label(sdw, "led"))] if "led" in sd else None,
             fx=_fx(sd["fx"], colors, _label(sdw, "fx")) if "fx" in sd else None,
             then=_get(sd, "then", str, sdw) if "then" in sd else None,
+            duration_s=duration_s,
+            interaction_delay_s=interaction_delay_s,
+            ambience=ambience,
+            sound=sounds,
+            jaw_open_s=jaw_open_s,
+            fx_cues=tuple(fx_cues),
+            jaw_cues=tuple(jaw_cues),
+            sound_cues=tuple(sound_cues),
+            sound_loop=sound_loop,
         )
 
     for name in REQUIRED_SITUATIONS:
@@ -612,20 +732,35 @@ def _load_situations(d: dict, w: str, audio_dir: Path, colors: dict[str, str],
     return situations
 
 
+def _audio_file(value: Any, label: str, audio_dir: Path) -> AudioFile:
+    if isinstance(value, str):
+        filename, volume = value, 1.0
+    elif isinstance(value, dict):
+        filename = _get(value, "file", str, label)
+        volume = _num(value, "volume", label, lo=0.0, hi=1.0) if "volume" in value else 1.0
+    else:
+        raise ConfigError(f"{label} must be a WAV filename or a mapping")
+    if not filename:
+        raise ConfigError(f"{label} must name a WAV file")
+    return AudioFile(audio_dir / filename, volume)
+
+
 def _line(ld: Any, label: str, audio_dir: Path) -> Line:
     """A line is plain text (a silent stand-in) or {text: ..., file: name.wav}."""
     if isinstance(ld, str):
         return Line(ld, None)
     if isinstance(ld, dict):
-        return Line(_get(ld, "text", str, label), audio_dir / _get(ld, "file", str, label))
+        volume = _num(ld, "volume", label, lo=0.0, hi=1.0) if "volume" in ld else 1.0
+        return Line(_get(ld, "text", str, label), audio_dir / _get(ld, "file", str, label), volume)
     raise ConfigError(f"{label} must be text or {{text: ..., file: ...}}")
 
 
 def _fx(value: Any, colors: dict[str, str], label: str) -> Fx:
-    """An LED effect: "FIZZLE", "RAINBOW", "OFF", or "FLASH <color name>"."""
+    """Parse an LED effect; colored effects take a named color."""
     parts = value.split() if isinstance(value, str) else []
     if not parts or parts[0] not in protocol.FX_NAMES or len(parts) > 2:
-        raise ConfigError(f"{label} must be one of {protocol.FX_NAMES} (FLASH takes a color), got {value!r}")
+        raise ConfigError(f"{label} must be one of {protocol.FX_NAMES} "
+                          f"({', '.join(protocol.FX_WITH_COLOR)} take a color), got {value!r}")
     needs_color = parts[0] in protocol.FX_WITH_COLOR
     if needs_color != (len(parts) == 2):
         raise ConfigError(f"{label}: FX {parts[0]} {'needs' if needs_color else 'takes no'} color")
@@ -633,7 +768,7 @@ def _fx(value: Any, colors: dict[str, str], label: str) -> Fx:
 
 
 def _load_show(show_d: dict, shw: str, channels: set[str], jaw: str, colors: dict[str, str],
-               motions: dict[str, Motion], situations: dict[str, Situation]) -> ShowConfig:
+               motions: dict[str, Motion], situations: dict[str, Situation], audio_dir: Path) -> ShowConfig:
     """show: stances, extras, reactions, jaw and (optionally) mimic."""
 
     def stance(key: str) -> Stance:
@@ -642,6 +777,7 @@ def _load_show(show_d: dict, shw: str, channels: set[str], jaw: str, colors: dic
         pose = {_channel_ref(ch, channels, jaw, _label(pw, str(ch))): _num(pose_d, ch, pw, _pos_min(ch), 1)
                 for ch in pose_d}
         loop = _ref(sd["loop"], motions, "motion", _label(sdw, "loop")) if "loop" in sd else None
+        ambience = _audio_file(sd["ambience"], _label(sdw, "ambience"), audio_dir) if "ambience" in sd else None
         # led: one color name, or a list of them to blend through every led_cycle_s.
         lw = _label(sdw, "led")
         if isinstance(sd.get("led"), list):
@@ -649,10 +785,15 @@ def _load_show(show_d: dict, shw: str, channels: set[str], jaw: str, colors: dic
             if len(names) < 2:
                 raise ConfigError(f"{lw}: a cycle needs at least two colors (or give one color name)")
             cycle = tuple(colors[_ref(name, colors, "color", lw)] for name in names)
-            return Stance(pose, loop, cycle[0], cycle, _num(sd, "led_cycle_s", sdw, 0.5))
+            if "fx" in sd:
+                raise ConfigError(f"{_label(sdw, 'fx')} can't be combined with a led color cycle")
+            return Stance(pose, loop, cycle[0], cycle, _num(sd, "led_cycle_s", sdw, 0.5),
+                          ambience=ambience)
         if "led_cycle_s" in sd:
             raise ConfigError(f"{_label(sdw, 'led_cycle_s')} only applies when led is a list of colors")
-        return Stance(pose, loop, colors[_ref(_get(sd, "led", str, sdw), colors, "color", lw)])
+        fx = _fx(sd["fx"], colors, _label(sdw, "fx")) if "fx" in sd else None
+        return Stance(pose, loop, colors[_ref(_get(sd, "led", str, sdw), colors, "color", lw)],
+                      fx=fx, ambience=ambience)
 
     extras = tuple(_get(show_d, "extras", list, shw))
     for x in extras:

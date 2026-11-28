@@ -59,22 +59,29 @@ class Overlay:
         self.servos = servos
         self.mirror = vision.camera.mirror_display
         self.show_metrics = True
+        self.last_key: str | None = None
 
     def show(self, d: OverlayData) -> bool:
-        """Draw one frame in the window and handle a keypress. False = the user quit or closed it."""
+        """Draw one frame and expose any mode hotkey in last_key."""
         cv2.imshow(WINDOW_NAME, self.render(d))
         if not self.handle_key(cv2.waitKey(1)):
             return False
         return cv2.getWindowProperty(WINDOW_NAME, cv2.WND_PROP_VISIBLE) >= 1
 
     def handle_key(self, key: int) -> bool:
-        """Returns False when the user asked to quit."""
+        """Record a show hotkey, or handle one of the overlay display toggles."""
         key &= 0xFF
-        if key == ord("q"):
-            return False
-        if key == ord("m"):
+        self.last_key = None
+        char = chr(key).lower() if key < 128 else ""
+        if char == "q":
+            self.last_key = "q"
+        elif key in (10, 13):
+            self.last_key = "enter"
+        elif char and char in "123456":
+            self.last_key = char
+        if char == "m":
             self.mirror = not self.mirror
-        elif key == ord("d"):
+        elif char == "d":
             self.show_metrics = not self.show_metrics
         return True
 
@@ -104,7 +111,8 @@ class Overlay:
         self._draw_rig_panel(img, d.rig)
         self._draw_serial_panel(img, d.serial_lines)
         self._draw_subtitle(img, d.show_line)
-        _text(img, "q quit   m mirror   d metrics", 10, self._h - 10, GREY, 0.45)
+        _text(img, "q rest  Enter show  1-3 scenes  4 sleep  5 puppet  6 sliders  m mirror  d stats",
+              10, self._h - 10, GREY, 0.45)
         return img
 
     def _px(self, x: float, y: float) -> tuple[int, int]:

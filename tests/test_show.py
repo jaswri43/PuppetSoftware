@@ -1,14 +1,15 @@
 import random
 from dataclasses import replace
 
+import numpy as np
 import pytest
 from conftest import make_pose
 
-from puppet.config import load_character
+from puppet.config import load_character, load_config
 from puppet.events import ARMS_UP, GUEST_ARRIVED, GUEST_LEFT, TOO_CLOSE, WAVE, Event
 from puppet.output.backends import MockBackend
 from puppet.output.rig import Rig
-from puppet.show.audio import AudioPlayer
+from puppet.show.audio import AudioPlayer, Clip
 from puppet.show.show import Show, State, cycle_color, scale_color
 
 CHARACTER = """
@@ -258,6 +259,394 @@ def test_cycle_color_blends_through_and_back_to_the_first():
     assert cycle_color(colors, 3.0, 2.5) == "000080"  # halfway from blue back to black
     assert cycle_color(colors, 3.0, 3.0) == "000000"  # and round again
     assert cycle_color(colors, 3.0, 0.53) == cycle_color(colors, 3.0, 0.5)  # changes at most every 0.1 s
+
+
+def test_demo_intro_runs_greeting_and_backstory_with_timed_gestures_and_lights(project_root, tmp_path):
+    class TrackingAudio(AudioPlayer):
+        def __init__(self):
+            super().__init__(sound=False)
+            self.ambience_active = False
+
+        def play_ambience(self, path, volume=1.0):
+            self.ambience_active = True
+
+        def stop_all(self):
+            super().stop_all()
+            self.ambience_active = False
+
+    cfg = load_config(project_root)
+    backend = MockBackend(tmp_path, recent=100_000)
+    rig = Rig(cfg.hardware.servos, backend, min_change_deg=1,
+              max_step_deg=cfg.hardware.output.max_speed_dps / cfg.hardware.output.rate_hz,
+              head=cfg.hardware.head)
+    audio = TrackingAudio()
+    show = Show(cfg.character, rig, audio, 0.0, random.Random(1))
+    greeting_line = cfg.character.situations["demo_greeting"].lines[0]
+    show.clips[greeting_line] = Clip(greeting_line.text, 23.04, np.full(768, 0.6, np.float32))
+    backstory_line = cfg.character.situations["demo_backstory"].lines[0]
+    show.clips[backstory_line] = Clip(backstory_line.text, 34.2187, np.full(1141, 0.6, np.float32))
+    try:
+        show.perform("demo_intro", 0.0)
+        assert audio.ambience_active
+        now = 0.0
+        while show.situation != "demo_lightning" and now < 10.0:
+            now += 0.05
+            show.tick(now)
+            rig.tick()
+        assert show.situation == "demo_lightning"
+        assert rig._targets["jaw"] == 1.0
+        lightning_start = now
+        now = lightning_start + 1.5
+        show.tick(now)
+        rig.tick()
+        assert rig._targets["jaw"] == 1.0
+
+        now = lightning_start + 2.01
+        show.tick(now)
+        rig.tick()
+        assert show.situation == "demo_greeting"
+        greeting_start = now
+
+        def advance_to(seconds):
+            nonlocal now
+            target = greeting_start + seconds
+            while now < target:
+                now = min(now + 0.05, target)
+                show.tick(now)
+                rig.tick()
+
+        advance_to(0.0)
+        assert rig._head_pose["head"] == pytest.approx(0.9)
+        assert rig._targets["jaw"] == pytest.approx(0.6)
+        advance_to(7.0)
+        assert rig._targets["larm"] == pytest.approx(1.0)
+        assert rig._targets["rarm"] == pytest.approx(0.5)
+        advance_to(13.75)
+        assert rig._targets["larm"] == pytest.approx(0.0)
+        assert rig._targets["rarm"] == pytest.approx(0.0)
+        assert rig._head_pose["head"] == pytest.approx(0.5)
+        assert rig._head_pose["tilt"] == pytest.approx(-0.65)
+        advance_to(16.5)
+        assert rig._head_pose["head"] == pytest.approx(0.5)
+        advance_to(18.37)
+        assert rig._targets["rarm"] == pytest.approx(0.65)
+        advance_to(18.57)
+        assert rig._targets["rarm"] == pytest.approx(0.0)
+        advance_to(20.5)
+        assert rig._head_pose["head"] == pytest.approx(0.9)
+        assert rig._head_pose["tilt"] == pytest.approx(0.0)
+        advance_to(23.1)
+        assert show.state is State.REACT
+        assert show.situation == "demo_backstory_wait"
+        assert rig._head_pose["head"] == pytest.approx(0.9)
+        assert rig._targets["larm"] == 0.0 and rig._targets["rarm"] == 0.0
+        assert rig._targets["jaw"] == 0.0
+
+        advance_to(25.1)
+        assert show.situation == "demo_backstory"
+        backstory_start = now
+
+        def advance_backstory(seconds):
+            nonlocal now
+            target = backstory_start + seconds
+            while now < target:
+                now = min(now + 0.05, target)
+                show.tick(now)
+                rig.tick()
+
+        advance_backstory(0.0)
+        assert rig._targets["jaw"] == pytest.approx(0.6)
+        advance_backstory(4.0)
+        assert rig._head_pose["head"] == pytest.approx(0.98)
+        assert rig._targets["larm"] == pytest.approx(1.0)
+        assert rig._targets["rarm"] == pytest.approx(1.0)
+        advance_backstory(10.25)
+        assert rig._targets["larm"] == pytest.approx(0.0)
+        assert rig._targets["rarm"] == pytest.approx(0.0)
+        advance_backstory(10.8)
+        assert rig._head_pose["tilt"] == pytest.approx(0.0)
+        advance_backstory(18.0)
+        assert rig._head_pose["head"] == pytest.approx(0.98)
+        assert rig._head_pose["tilt"] == pytest.approx(0.0)
+        advance_backstory(18.25)
+        assert "FX:BATTLE" in backend.recent_lines
+        advance_backstory(26.5)
+        assert rig._targets["rarm"] == pytest.approx(0.4)
+        assert rig._head_pose["tilt"] == pytest.approx(-0.85)
+        advance_backstory(28.5)
+        assert rig._targets["larm"] == pytest.approx(0.4)
+        assert rig._head_pose["tilt"] == pytest.approx(0.85)
+        advance_backstory(30.3)
+        assert rig._targets["larm"] == pytest.approx(0.0)
+        assert rig._targets["rarm"] == pytest.approx(0.0)
+        assert rig._head_pose["head"] == pytest.approx(0.98)
+        assert rig._head_pose["tilt"] == pytest.approx(0.0)
+        advance_backstory(34.3)
+        assert show.state is State.REACT
+        assert show.situation == "demo_ride_safety_wait"
+        assert rig._targets["jaw"] == pytest.approx(0.0)
+        assert rig._targets["larm"] == pytest.approx(0.0)
+        assert rig._targets["rarm"] == pytest.approx(0.0)
+        assert rig._head_pose["head"] == pytest.approx(0.9)
+        effects = [line for line in backend.recent_lines if line.startswith("FX:")]
+        assert effects[:4] == [
+            "FX:MOON", "FX:LIGHTNING 5E9FDF", "FX:AMBIENT 5E9FDF", "FX:FADE 500000",
+        ]
+        assert effects[-6:] == [
+            "FX:FADETO FFC34A", "FX:EDGEOUT FFC34A", "FX:BATTLE",
+            "FX:FADETO 5A103E", "FX:FADEAMBIENT 5E9FDF", "FX:AMBIENT 5E9FDF",
+        ]
+        assert effects[-1] == "FX:AMBIENT 5E9FDF"
+        assert audio.ambience_active
+        show.reset(now)
+        assert audio.ambience_active
+    finally:
+        show.stop()
+        backend.close()
+
+
+def test_demo_ride_safety_runs_timed_motions_jaw_and_lights(project_root, tmp_path):
+    cfg = load_config(project_root)
+    backend = MockBackend(tmp_path, recent=100_000)
+    rig = Rig(cfg.hardware.servos, backend, min_change_deg=1,
+              max_step_deg=cfg.hardware.output.max_speed_dps / cfg.hardware.output.rate_hz,
+              head=cfg.hardware.head)
+    audio = AudioPlayer(sound=False)
+    played_effects = []
+    audio.play_effect = lambda path, volume=1.0: played_effects.append((path, volume))
+    show = Show(cfg.character, rig, audio, 0.0, random.Random(1))
+    line = cfg.character.situations["demo_ride_safety"].lines[0]
+    show.clips[line] = Clip(line.text, 60.885, np.zeros(2030, np.float32))
+    try:
+        show.perform("demo_ride_safety", 0.0)
+        now = 0.0
+
+        def advance_to(seconds):
+            nonlocal now
+            while now < seconds:
+                now = min(now + 0.05, seconds)
+                show.tick(now)
+                rig.tick()
+
+        advance_to(3.55)
+        assert rig._targets["rarm"] == pytest.approx(1.0)
+        advance_to(4.15)
+        assert rig._targets["rarm"] == pytest.approx(0.0)
+        advance_to(16.0)
+        assert rig._targets["larm"] == pytest.approx(1.0)
+        assert rig._targets["rarm"] == pytest.approx(1.0)
+        advance_to(19.0)
+        assert rig._targets["larm"] == pytest.approx(0.2)
+        assert rig._targets["rarm"] == pytest.approx(0.2)
+        advance_to(20.5)
+        assert rig._targets["larm"] == pytest.approx(0.0)
+        assert rig._targets["rarm"] == pytest.approx(0.0)
+        advance_to(26.0)
+        assert rig._targets["larm"] == pytest.approx(1.0)
+        assert rig._targets["rarm"] == pytest.approx(1.0)
+        advance_to(30.70)
+        assert played_effects == []
+        advance_to(30.75)
+        assert played_effects == [
+            (project_root / "content" / "ulric" / "audio" / "Scream.wav", 1.0),
+        ]
+        assert audio.playing(now)
+        assert rig._targets["jaw"] == pytest.approx(1.0)
+        advance_to(31.25)
+        assert len(played_effects) == 1
+        assert [line for line in backend.recent_lines if line == "FX:FLASH 500000"] == ["FX:FLASH 500000"]
+        assert rig._targets["larm"] == pytest.approx(0.0)
+        assert rig._head_pose["head"] == pytest.approx(0.1)
+        assert rig._head_pose["tilt"] == pytest.approx(1.0)
+        advance_to(32.5)
+        assert rig._head_pose["head"] == pytest.approx(0.98)
+        assert rig._head_pose["tilt"] == pytest.approx(0.0)
+        advance_to(33.0)
+        assert rig._targets["jaw"] == pytest.approx(0.0)
+        assert rig._targets["larm"] == pytest.approx(0.0)
+        assert rig._targets["rarm"] == pytest.approx(0.0)
+        advance_to(36.0)
+        assert rig._targets["larm"] == pytest.approx(0.3)
+        assert rig._targets["rarm"] == pytest.approx(0.35)
+        advance_to(37.2)
+        assert rig._targets["rarm"] == pytest.approx(0.65)
+        advance_to(37.6)
+        assert rig._targets["rarm"] == pytest.approx(0.65)
+        advance_to(38.0)
+        assert rig._targets["rarm"] == pytest.approx(0.65)
+        advance_to(38.2)
+        assert rig._targets["rarm"] == pytest.approx(0.35)
+        assert rig._head_pose["tilt"] == pytest.approx(-0.5)
+        advance_to(39.0)
+        assert rig._head_pose["tilt"] == pytest.approx(0.0)
+        advance_to(44.0)
+        assert rig._targets["larm"] == pytest.approx(0.0)
+        assert rig._targets["rarm"] == pytest.approx(0.0)
+        advance_to(48.75)
+        assert rig._targets["larm"] == pytest.approx(1.0)
+        assert rig._targets["rarm"] == pytest.approx(1.0)
+        advance_to(49.4)
+        assert rig._targets["larm"] == pytest.approx(0.0)
+        assert rig._targets["rarm"] == pytest.approx(0.0)
+        advance_to(58.12)
+        assert rig._targets["rarm"] == pytest.approx(0.32)
+        advance_to(58.52)
+        assert rig._targets["larm"] == pytest.approx(0.32)
+        advance_to(60.25)
+        assert rig._targets["larm"] == pytest.approx(0.0)
+        assert rig._targets["rarm"] == pytest.approx(0.0)
+        advance_to(66.5)
+        assert show.state is State.REACT
+        assert show.situation == "demo_sleep_transition"
+        advance_to(69.0)
+        assert show.state is State.WATCHING
+        effects = [line for line in backend.recent_lines if line.startswith("FX:")]
+        assert effects[-9:] == [
+            "FX:FLASH 500000", "FX:LIGHTNING 5E9FDF", "FX:CANDLE B84412",
+            "FX:CANDLEOUT B84412", "FX:SOLID 000000", "FX:OFF",
+            "FX:CANDLEIN B84412", "FX:FADEAMBIENT 5E9FDF", "FX:AMBIENT 5E9FDF",
+        ]
+        assert effects[-1] == "FX:AMBIENT 5E9FDF"
+    finally:
+        show.stop()
+        backend.close()
+
+
+def test_demo_sleep_wakes_to_persistent_mimic_and_sleeps_when_guest_leaves(project_root, tmp_path):
+    class FakeMicrophone:
+        level = 0.7
+
+        def __init__(self):
+            self.started = 0
+            self.stopped = 0
+
+        def start(self):
+            self.started += 1
+
+        def stop(self):
+            self.stopped += 1
+
+        def close(self):
+            self.stop()
+
+    cfg = load_config(project_root)
+    backend = MockBackend(tmp_path, recent=100_000)
+    rig = Rig(cfg.hardware.servos, backend, min_change_deg=1,
+              max_step_deg=cfg.hardware.output.max_speed_dps / cfg.hardware.output.rate_hz,
+              head=cfg.hardware.head)
+    microphone = FakeMicrophone()
+    show = Show(cfg.character, rig, AudioPlayer(sound=False), 0.0, microphone=microphone)
+    try:
+        show.handle(Event(GUEST_ARRIVED, 0.0), 0.0)
+        show.start_demo(0.1)
+        assert show.state is State.REACT and show.situation == "demo_intro"
+        now = 0.1
+        for _ in range(1000):
+            if show.state is State.SLEEP:
+                break
+            now += 0.25
+            show.tick(now)
+        assert show.state is State.SLEEP and show.situation == "demo_sleep_transition"
+        assert show._demo_interaction_active
+        show.handle(Event(WAVE, now + 2.69), now + 2.69)
+        assert show.state is State.SLEEP
+        hello = cfg.character.situations["demo_wave_back"].lines[0]
+        show.clips[hello] = Clip(hello.text, 0.1, np.zeros(1, np.float32))
+        wave_at = now + 2.71
+        show.handle(Event(WAVE, wave_at), wave_at)
+        assert show.state is State.REACT and show.situation == "demo_wave_back"
+        show.tick(wave_at + 1.9)
+        assert show.state is State.MIMIC
+        assert show.situation is None
+        assert microphone.started == 1
+        assert rig._head_pose["head"] == pytest.approx(0.9)
+        assert rig._head_pose["tilt"] == pytest.approx(0.0)
+        show.tick(wave_at + 5.9)
+        assert rig._head_pose["head"] == pytest.approx(0.98)
+        assert rig._head_pose["tilt"] == pytest.approx(0.0)
+        show.tick(wave_at + 5.92)
+        assert rig._targets["jaw"] == pytest.approx(0.7)
+
+        goodbye = cfg.character.situations["farewell"].lines[0]
+        show.clips[goodbye] = Clip(goodbye.text, 0.1, np.zeros(1, np.float32))
+        show.handle(Event(GUEST_LEFT, wave_at + 5.95), wave_at + 5.95)
+        assert show.state is State.FAREWELL and show.situation == "farewell"
+        assert show.line == "Goodbye"
+        assert cfg.character.situations["farewell"].lines[0].file.name == "UlricGoodbye.wav"
+        show.tick(wave_at + 7.1)
+        assert show.state is State.SLEEP and show.situation == "demo_sleep"
+        assert microphone.stopped >= 2
+    finally:
+        show.stop()
+        backend.close()
+
+
+def test_standalone_demo_scene_returns_to_idle_instead_of_following_chain(project_root, tmp_path):
+    cfg = load_config(project_root)
+    backend = MockBackend(tmp_path, recent=100_000)
+    rig = Rig(cfg.hardware.servos, backend, min_change_deg=1,
+              max_step_deg=cfg.hardware.output.max_speed_dps / cfg.hardware.output.rate_hz,
+              head=cfg.hardware.head)
+    show = Show(cfg.character, rig, AudioPlayer(sound=False), 0.0, random.Random(1))
+    try:
+        show.start_demo_part("demo_backstory", 0.0)
+        assert show.state is State.REACT and show.situation == "demo_backstory"
+        show.tick(34.3)
+        rig.tick()
+        assert show.state is State.IDLE and show.situation is None
+        assert "FX:MOON" in backend.recent_lines
+    finally:
+        show.stop()
+        backend.close()
+
+
+def test_direct_sleep_mode_does_not_play_goodbye_when_guest_leaves(project_root, tmp_path):
+    cfg = load_config(project_root)
+    backend = MockBackend(tmp_path, recent=100_000)
+    rig = Rig(cfg.hardware.servos, backend, min_change_deg=1,
+              max_step_deg=cfg.hardware.output.max_speed_dps / cfg.hardware.output.rate_hz,
+              head=cfg.hardware.head)
+    show = Show(cfg.character, rig, AudioPlayer(sound=False), 0.0, random.Random(1))
+    try:
+        show.start_interaction(0.0)
+        assert show.state is State.SLEEP and show.situation == "demo_sleep"
+        show.handle(Event(GUEST_LEFT, 0.1), 0.1)
+        assert show.state is State.SLEEP and show.situation == "demo_sleep"
+        assert show.line is None
+    finally:
+        show.stop()
+        backend.close()
+
+
+def test_initial_idle_reuses_demo_intro_resting_ambience_pose_and_lights(project_root, tmp_path):
+    class TrackingAudio(AudioPlayer):
+        def __init__(self):
+            super().__init__(sound=False)
+            self.ambience = None
+
+        def play_ambience(self, path, volume=1.0):
+            self.ambience = (path, volume)
+
+    cfg = load_config(project_root)
+    backend = MockBackend(tmp_path, recent=100_000)
+    rig = Rig(cfg.hardware.servos, backend, min_change_deg=1,
+              max_step_deg=cfg.hardware.output.max_speed_dps / cfg.hardware.output.rate_hz,
+              head=cfg.hardware.head)
+    audio = TrackingAudio()
+    show = Show(cfg.character, rig, audio, 0.0, random.Random(1))
+    try:
+        intro = cfg.character.situations["demo_intro"]
+        assert show.state is State.IDLE
+        assert audio.ambience == (intro.ambience.path, intro.ambience.volume)
+        show.tick(0.1)
+        rig.tick()
+        assert "FX:MOON" in backend.recent_lines
+        assert rig._head_pose["head"] == pytest.approx(0.0)
+        assert rig._head_pose["tilt"] == pytest.approx(0.0)
+        assert rig._targets["larm"] == rig._targets["rarm"] == 0.0
+    finally:
+        show.stop()
+        backend.close()
 
 
 def test_scale_color():

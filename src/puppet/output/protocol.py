@@ -4,12 +4,17 @@ Newline-terminated ASCII lines at 115200 baud:
 
     LEAR:<0-180>  REAR:<0-180>  LARM:<0-180>  RARM:<0-180>  JAW:<0-180>
     LED:<RRGGBB>
-    FX:FIZZLE | FX:RAINBOW | FX:FLASH <RRGGBB> | FX:OFF
+    FX:FIZZLE | FX:RAINBOW | FX:FLASH <RRGGBB> | FX:FADE <RRGGBB> | FX:FADETO <RRGGBB>
+    FX:FADEAMBIENT <RRGGBB> | FX:CANDLE <RRGGBB> | FX:CANDLEOUT <RRGGBB>
+    FX:CANDLEIN <RRGGBB> | FX:SOLID <RRGGBB> | FX:EDGEOUT <RRGGBB> | FX:BATTLE | FX:MOON
+    FX:LIGHTNING <RRGGBB> | FX:AMBIENT <RRGGBB> | FX:SWEEP <RRGGBB> | FX:OFF
     PING   (Arduino replies PONG; also used as a heartbeat)
+    @<id> <command>   (serial backend wrapper; Arduino replies ACK <id>)
 
-The Arduino prints READY on boot, ERR <line> when it can't parse a line, and
-WATCHDOG when no valid line has arrived for 1.5 s (it then eases the servos
-to rest until commands resume). See firmware/puppet_muscle/puppet_muscle.ino.
+The Arduino prints READY on boot, ACK <id> for accepted wrapped commands, ERR
+<line> when it can't parse a line, and WATCHDOG when no valid line has arrived
+for 1.5 s (it then eases the servos to rest until commands resume). See
+firmware/puppet_muscle/puppet_muscle.ino.
 """
 
 from __future__ import annotations
@@ -18,13 +23,21 @@ import re
 from dataclasses import dataclass
 
 SERVO_CMDS = ("LEAR", "REAR", "LARM", "RARM", "JAW")
-FX_NAMES = ("FIZZLE", "RAINBOW", "FLASH", "OFF")
-FX_WITH_COLOR = ("FLASH",)
+FX_NAMES = (
+    "FIZZLE", "RAINBOW", "FLASH", "FADE", "FADETO", "FADEAMBIENT", "CANDLE", "CANDLEOUT", "CANDLEIN",
+    "SOLID", "EDGEOUT", "BATTLE", "MOON",
+    "LIGHTNING", "AMBIENT", "SWEEP", "OFF",
+)
+FX_WITH_COLOR = (
+    "FLASH", "FADE", "FADETO", "FADEAMBIENT", "CANDLE", "CANDLEOUT", "CANDLEIN", "SOLID", "EDGEOUT",
+    "LIGHTNING", "AMBIENT", "SWEEP",
+)
 
 PING = "PING"
 PONG = "PONG"
 READY = "READY"
 ERR_PREFIX = "ERR"
+ACK_PREFIX = "ACK "
 
 _HEX_RE = re.compile(r"[0-9A-F]{6}")
 _ANGLE_RE = re.compile(r"0|[1-9][0-9]{0,2}")

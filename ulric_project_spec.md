@@ -1,6 +1,6 @@
 # Ulric the Unbound: Project Spec
 
-**Last updated: November 16, 2026.** Merged from the mechanical/general, software, and creative chats, with conflicts between them resolved by Jason.
+**Last updated: November 28, 2026.** Merged from the mechanical/general, software, and creative chats, with conflicts between them resolved by Jason.
 
 **How to use this file:** This is the source of truth for every chat in the Puppet Master project. If anything in a chat conflicts with this file, point out the conflict instead of guessing. When a decision changes, update this file and re-upload it.
 
@@ -60,16 +60,36 @@
 ## 7. Lights
 
 - **Strip:** BTF-Lighting WS2812B, 1 m, **60 LEDs**, GRB order, IP30, individually addressable, around the top edge of the stage, shining down on Ulric. Firmware must be set to 60 LEDs.
-- **Brightness** capped around 30–40% for power.
-- **Effects run on the Arduino** by name (FIZZLE, RAINBOW, FLASH, OFF) plus solid colors.
+- **Brightness** capped around 30–40% for power; the demo's blue ambient mode
+  runs at 25% with a 60-LED gradient footprint (20-LED core plus 20-LED fade
+  shoulders on each side) of darker blue moving slowly around the strip. Its
+  opening three-LED moonlight sweep takes about 18 seconds per
+  lap.
+- Center-based effects use LED 28 (zero-based index 27) as the strip center.
+- The backstory `BATTLE` effect uses green on the strip's early LEDs and purple
+  on the later LEDs, with a blended front that surges almost end-to-end before
+  returning to LED 28.
+- **Effects run on the Arduino** by name (FIZZLE, RAINBOW, FLASH, FADE,
+  FADETO, FADEAMBIENT, CANDLE, CANDLEOUT, CANDLEIN, SOLID, EDGEOUT, BATTLE, MOON,
+  LIGHTNING, AMBIENT, SWEEP, OFF)
+  plus solid colors. Lightning flashes white
+  at the usual brightness cap, then restores its configured ambient color.
 - **Proposed palette, not confirmed:** purple (7D4CC9) for Ulric's own magic, amber (E0A44A) while he talks, red (E0584A) for alarm, teal when the curse is in control, rainbow only for the escape spell.
 
 ## 8. Audio
 
 - **Plays through the laptop's own speakers** (no separate speaker, to save budget). The laptop sits beside the booth, speakers facing guests, not hidden in a pedestal. Quiet in a noisy queue: keep lines short and punchy.
 - **Pre-recorded clips,** with several variations per situation.
-- **Jaw sync:** a loudness envelope precomputed per clip, sampled about every 30 ms. Not built yet.
-- **Voice lines:** none written or recorded yet.
+- **Jaw sync:** a loudness envelope from dialogue audio, sampled about every
+  30 ms. Ambience and sound effects can play concurrently and do not drive the
+  jaw. During guest mimic, local microphone RMS drives the jaw; by default the
+  Windows system input device is used, with `--mic-device` as an override.
+- **Ambient bed:** loops through the active scene, including the demo's
+  sleep-and-mimic interaction, and stops when the show returns to idle.
+- **Demo recordings:** `demo_ambience.wav`, `thunder.wav`, `UlricYell.wav`,
+  `UlricGreeting.wav`, `UlricBackstory.wav`, `UlricRideSafety.wav`,
+  `UlricSnore.wav`, and `UlricHello.wav` are in
+  `content/ulric/audio/`; `Scream.wav` is a timed sound effect.
 
 ## 9. Software
 
@@ -78,14 +98,14 @@
 - **Head mixing:** content animates `head` (0.0 slumped to 1.0 upright, facing forward) and `tilt` (−1.0 to 1.0, 0.0 level, positive looks toward Ulric's left by raising his left ear); the rig mixes them into the two ear servos (`head.tilt_range` in `config/hardware.yaml` sets how far apart a full tilt moves the ears).
 - **Content outside code:** lines, audio files, colors, motions, and mimic settings in `content/ulric/character.yaml`; vision thresholds in `config/vision.yaml`; servo calibration and serial settings in `config/hardware.yaml`.
 - **Motion:** content uses normalized positions (0.0 rest to 1.0 fully raised); the rig converts them to calibrated angles. The laptop streams servo targets at about 40 Hz.
-- **Serial protocol (115200 baud, newline-terminated):** `LEAR:`, `REAR:`, `LARM:`, `RARM:`, `JAW:` with 0–180; `LED:<RRGGBB>`; `FX:FIZZLE`, `FX:RAINBOW`, `FX:FLASH <RRGGBB>`, `FX:OFF`; `PING` → `PONG`. Arduino prints `READY` on boot, replies `ERR <line>` to bad input, clamps angles to 0–180. Watchdog: no command for 1.5 s eases servos to rest and dims LEDs; the laptop heartbeats at least every 0.5 s.
+- **Serial protocol (115200 baud, newline-terminated):** `LEAR:`, `REAR:`, `LARM:`, `RARM:`, `JAW:` with 0–180; `LED:<RRGGBB>`; `FX:FIZZLE`, `FX:RAINBOW`, `FX:FLASH <RRGGBB>`, `FX:FADE <RRGGBB>`, `FX:FADETO <RRGGBB>`, `FX:FADEAMBIENT <RRGGBB>`, `FX:CANDLE <RRGGBB>`, `FX:CANDLEOUT <RRGGBB>`, `FX:CANDLEIN <RRGGBB>`, `FX:SOLID <RRGGBB>`, `FX:EDGEOUT <RRGGBB>`, `FX:BATTLE`, `FX:MOON`, `FX:LIGHTNING <RRGGBB>`, `FX:AMBIENT <RRGGBB>`, `FX:SWEEP <RRGGBB>`, `FX:OFF`; `PING` → `PONG`. Arduino prints `READY` on boot, replies `ERR <line>` to bad input, clamps angles to 0–180. Watchdog: no command for 1.5 s eases servos to rest and dims LEDs; the laptop heartbeats at least every 0.5 s.
 - **Vision:** MediaPipe Tasks PoseLandmarker (full model, lite fallback), up to 2 people, the person with the widest shoulders is the guest. Gesture distances measured in shoulder widths.
 - **Detections working:** arriving (centered about 1 s), lingering (about 8 s), leaving (no one for about 2 s), wave (3 side-to-side reversals within about 1.5 s), arms up (both wrists above head), too close (shoulders over about 45% of frame width).
 - **Known issue:** moving people confuse which person is the guest; a sticky-tracking fix was written but may not have been run.
 - **Built:** Arduino firmware (`firmware/puppet_muscle/puppet_muscle.ino`), real serial backend (`--backend serial`; mock is default), `tools/servo_test.py`, `tools/calibrate.py`, `tools/led_test.py` with a jitter test.
 - **Arms-up and other interactions:** TBD. Jason is workshopping Ulric's voice lines, interactions, and movements before deciding whether arms-up stays as a trigger (it's unlikely unprompted in a queue).
-- **Show states (proposed):** Idle, Notice, Watching, React, Safety, Mimic, Story, Spell, Farewell. Interruption rules: guest leaving beats everything; Safety only interrupted by the guest leaving; waves ignored during Story, Spell, and Mimic; lines never overlap.
-- **Mimic mode (decided trigger, proposed details):** triggers randomly when a guest is in frame and idle. Proposed defaults: wait 5–12 s, 60% chance per visit, 15 s long, ends if the guest is still for 4 s, once per visit, mirrored, arms only.
+- **Show states:** Idle, Notice, Watching, React, Safety, Mimic, Sleep, Story, Spell, Farewell, plus the Enter-started demo sequence. A blank Enter in the show terminal starts the demo from a normal show state; pressing it again during sleep restarts the routine. The demo ends in sleep; a wave starts `UlricHello.wav` then persistent arm mimic, and guest-left returns Ulric to sleep.
+- **Mimic mode:** normal visits may still use the configured optional mimic. In the demo interaction, arm mimic persists until the guest-left event. Local microphone RMS drives the jaw; pose landmarks do not provide reliable mouth-opening data, so the head stays upright with a slight nod.
 - **Thresholds** need retuning at the real camera height and with kid-height guests.
 
 ## 10. Costume

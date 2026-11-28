@@ -4,7 +4,8 @@
     python tools/puppeteer.py --backend serial                # on the real rig
     python tools/puppeteer.py --backend serial --port COM3
 
-Type a number or a name from the menu and press Enter. There are three kinds:
+Press Enter on a blank line to start the demo routine, or type a number or a
+name from the menu. There are three kinds:
 
   guest events  arrive, leave, wave, ... These go through the show's normal
                 rules, as if the camera had seen them, so you can walk through
@@ -26,6 +27,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import queue
 import sys
 import threading
@@ -71,7 +73,8 @@ def print_menu(menu: list[Action]) -> None:
         items = [f"{i:>3} {a.label:<14}" for i, a in enumerate(menu, 1) if a.kind == kind]
         for row in range(0, len(items), 4):
             print("".join(items[row:row + 4]))
-    print("\nAlso: idle (back to sleep), menu, quit. A name in two lists means the first one; "
+    print("\nAlso: blank Enter starts the demo, idle (back to sleep), menu, quit. "
+          "A name in two lists means the first one; "
           "use the number for the other.\n")
 
 
@@ -94,7 +97,34 @@ def why_ignored(action: Action) -> str:
 
 
 def read_commands(commands: queue.Queue[str | None]) -> None:
-    """Background thread: hand each typed line to the main loop (None = input closed)."""
+    """Background input: q exits immediately on Windows; other menu choices end with Enter."""
+    if os.name == "nt" and sys.stdin.isatty():
+        import msvcrt
+
+        buffer: list[str] = []
+        while True:
+            key = msvcrt.getwch()
+            if key == "\x03":
+                commands.put(None)
+                return
+            if key in ("\x00", "\xe0"):
+                continue
+            if key in ("\r", "\n"):
+                print()
+                commands.put("".join(buffer).strip().lower())
+                buffer.clear()
+            elif key == "\b":
+                if buffer:
+                    buffer.pop()
+                    print("\b \b", end="", flush=True)
+            elif not buffer and key.lower() == "q":
+                print("q")
+                commands.put("q")
+            elif key.isprintable():
+                buffer.append(key.lower())
+                print(key, end="", flush=True)
+        return
+
     try:
         while True:
             commands.put(input().strip().lower())
@@ -124,7 +154,11 @@ def run(cfg: Config, sound: bool) -> None:
                 text = commands.get_nowait()
                 if text is None or text in ("q", "quit", "exit"):
                     return
-                if text in ("", "menu", "help", "?"):
+                if text == "":
+                    preview = None
+                    show.start_demo(now)
+                    continue
+                if text in ("menu", "help", "?"):
                     print_menu(menu)
                     continue
                 if text == "idle":

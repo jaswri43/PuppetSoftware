@@ -127,6 +127,8 @@ class SerialBackend(_LoggingBackend):
     # The firmware eases servos to rest after 1.5 s without a valid line, and
     # the rig only sends on change, so tick() sends PING when we've been quiet.
     HEARTBEAT_S = 0.5
+    ACK_TIMEOUT_S = 0.15
+    MAX_ATTEMPTS = 3
 
     def __init__(self, port: str, baud: int, ready_timeout_s: float, log_dir: Path, recent: int = 12):
         import serial
@@ -145,6 +147,8 @@ class SerialBackend(_LoggingBackend):
             raise
         self._buffer = b""
         self._last_send = time.monotonic()
+        self._next_sequence = 1
+        self._pending: dict[int, tuple[str, float, int]] = {}
         self._serial.reset_input_buffer()  # drop anything left over from before the reset
         self._wait_for_ready(ready_timeout_s)
 
@@ -160,10 +164,37 @@ class SerialBackend(_LoggingBackend):
 
     def send(self, line: str) -> None:
         if self._record(line):
-            self._serial.write(line.encode("ascii"))
+            command = protocol.parse(line)
+            if command.kind == "ping":
+                wire_line = line
+            else:
+                sequence = self._next_sequence
+                self._next_sequence = (sequence + 1) & 0xFFFF
+                command_text = line.rstrip("\r\n")
+                wire_line = f"@{sequence} {command_text}\n"
+                self._pending[sequence] = (command_text, time.monotonic(), 1)
+            self._serial.write(wire_line.encode("ascii"))
             self._last_send = time.monotonic()
 
     def tick(self, now: float) -> None:
+        for sequence, pending in list(self._pending.items()):
+            command, sent_at, attempts = pending
+            if now - sent_at < self.ACK_TIMEOUT_S:
+                continue
+            if attempts >= self.MAX_ATTEMPTS:
+                del self._pending[sequence]
+                message = f"!! ACK TIMEOUT @{sequence} {command}"
+                self.recent_lines.append(message)
+                log.error("Arduino did not acknowledge @%d %s after %d attempts",
+                          sequence, command, attempts)
+                continue
+            self.recent_lines.append(f"-> retry @{sequence} {command}")
+            log.warning("retrying unacknowledged Arduino command @%d %s (%d/%d)",
+                        sequence, command, attempts + 1, self.MAX_ATTEMPTS)
+            self._serial.write(f"@{sequence} {command}\n".encode("ascii"))
+            retried_at = time.monotonic()
+            self._last_send = retried_at
+            self._pending[sequence] = (command, retried_at, attempts + 1)
         if now - self._last_send >= self.HEARTBEAT_S:
             self.send(protocol.ping())
 
@@ -176,6 +207,20 @@ class SerialBackend(_LoggingBackend):
         out = [ln for ln in out if ln]
         for ln in out:
             if ln == protocol.PONG:
+                log.debug("<- %s", ln)
+                continue
+            if ln.startswith(protocol.ACK_PREFIX):
+                ack_id = ln[len(protocol.ACK_PREFIX):]
+                if not ack_id.isdecimal():
+                    self.recent_lines.append(f"<- {ln}")
+                    log.error("invalid Arduino acknowledgement: %s", ln)
+                    continue
+                sequence = int(ack_id)
+                if sequence > 0xFFFF:
+                    self.recent_lines.append(f"<- {ln}")
+                    log.error("invalid Arduino acknowledgement: %s", ln)
+                    continue
+                self._pending.pop(sequence, None)
                 log.debug("<- %s", ln)
                 continue
             self.recent_lines.append(f"<- {ln}")

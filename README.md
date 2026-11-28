@@ -75,7 +75,7 @@ for audio.
 `run.bat` / `./run.sh` pass their options through to `python -m puppet`:
 
 ```bash
-run.bat                               # default webcam, mock backend, debug window
+run.bat                               # show controller; webcam starts for guest interaction
 run.bat --source 1                    # another webcam
 run.bat --source clips/wave.mp4       # recorded clip (loops)
 run.bat --no-window                   # headless; Ctrl+C to quit
@@ -83,6 +83,11 @@ run.bat --no-audio                    # don't play voice lines (timing and jaw s
 run.bat --backend serial              # real Arduino (see Hardware bring-up)
 run.bat --backend serial --port COM3  # ...on a specific port
 ```
+
+In the live show, press `q` to return to rest, Enter for the full demo, `1`-`3`
+for an individual demo scene, `4` for sleep/wave/mimic, `5` for Puppeteer, or
+`6` for servo sliders. Guests leaving the camera trigger `UlricGoodbye.wav`.
+Puppeteer and servo sliders return to the resting show when closed.
 
 Video files loop and use their own timeline (frame index / fps), and every
 processed frame goes through the logic, so the same clip produces the same
@@ -201,7 +206,7 @@ IDLE ─guest_arrived─► NOTICE ─► SAFETY ─► WATCHING ◄──► ST
   - SAFETY, and a TIP extra, are only interrupted by the guest leaving.
   - Gestures react from WATCHING. `too_close` may also cut short a story or a
     spell, but waves are ignored during extras.
-  - There's one audio player, so lines never overlap.
+  - Dialogue lines never overlap; ambience and one-shot sounds can play underneath.
   - `arms_up` is detected but ignored until a reaction is added for it (spec
     section 9).
 - **Mimic** (`show.mimic`, optional): on `chance` of visits, `wait_s` into
@@ -214,15 +219,18 @@ IDLE ─guest_arrived─► NOTICE ─► SAFETY ─► WATCHING ◄──► ST
   line. A fully pulled arm puts Ulric's hand at about eye level, so the
   mapping's top end is the guest's wrist at about eye level; tune it with
   real guests.
-- **Situations** are the beats of the show: a line, an optional motion, an LED
-  color and an FX, played together. A situation ends when both the line and
-  the motion finish. `then:` chains one situation into the next (safety → tip,
-  spell → spell_fail, and the story beats). The whole chain counts as one state.
+- **Situations** are the beats of the show: optional dialogue, a motion, lights,
+  a looping ambience bed and/or a one-shot sound effect. A timed beat can use
+  `duration_s` without dialogue, and `jaw_open_s` adds a timed full-open jaw
+  cue. A situation ends when its dialogue, motion and timed holds finish.
+  `then:` chains one situation into the next (safety → tip,
+  spell → spell_fail, and the demo intro). The whole chain counts as one state.
   Lines are picked at random, with no repeats until every line has been used.
 - **Motions** are keyframes per channel (`[seconds, position]`), eased
-  between keyframes. Each **stance** (idle, watching) has a pose and a looping
-  motion for when nothing else is happening, and a light: one color, or a list
-  of colors (`led: [a, b, c]`) blended through on a loop every `led_cycle_s`.
+  between keyframes. Each **stance** (idle, watching) has a pose, an optional
+  looping motion for when nothing else is happening, and a light: one color,
+  a list of colors (`led: [a, b, c]`) blended through on a loop every
+  `led_cycle_s`, or a firmware effect. An idle stance can also loop ambience.
   It runs dimmed to `led_quiet` while he's quiet and fades up to the colors as
   written while he talks, unless the situation sets its own `led` or `fx`.
   The head hangs from a string on
@@ -232,8 +240,10 @@ IDLE ─guest_arrived─► NOTICE ─► SAFETY ─► WATCHING ◄──► ST
   Asleep (idle) he slumps and breathes; awake, the watching pose holds the
   head nearly upright (0.9) so nods and sighs dip down from there, and he
   glances toward whichever hand he's moving.
-- **The jaw** follows the loudness of the line being said, sampled every 30 ms.
-  Loudness below `jaw.threshold` keeps it shut.
+- **The jaw** follows only the loudness of dialogue, sampled every 30 ms.
+  Ambience and sound effects can overlap dialogue but never affect the jaw.
+  Loudness below `jaw.threshold` keeps it shut; a situation may also request
+  a timed full-open cue with `jaw_open_s`.
 - **Voice lines:** a line can be just text, which makes it a silent stand-in.
   It's timed by word count, shown as a subtitle, and still moves the jaw. Add
   `file: name.wav` and put the recording in `content/ulric/audio/` to use real
@@ -244,26 +254,36 @@ IDLE ─guest_arrived─► NOTICE ─► SAFETY ─► WATCHING ◄──► ST
 
 - `output/protocol.py` builds and validates the wire format
   (`LEAR|REAR|LARM|RARM|JAW:<0-180>`, `LED:<RRGGBB>`,
-  `FX:FIZZLE|RAINBOW|FLASH <RRGGBB>|OFF`, `PING`; newline-terminated, 115200 baud).
+  `FX:FIZZLE|RAINBOW|FLASH <RRGGBB>|FADE <RRGGBB>|FADETO <RRGGBB>|FADEAMBIENT <RRGGBB>|CANDLE <RRGGBB>|CANDLEOUT <RRGGBB>|CANDLEIN <RRGGBB>|SOLID <RRGGBB>|EDGEOUT <RRGGBB>|BATTLE|MOON|LIGHTNING <RRGGBB>|AMBIENT <RRGGBB>|SWEEP <RRGGBB>|OFF`,
+  `PING`; newline-terminated, 115200 baud. The serial backend wraps each
+  command in a sequence ID and retries it until the board acknowledges it.
+  `FADETO` transitions to a solid color over one second; `FADEAMBIENT`
+  blends into the moving ambient gradient over three seconds. `CANDLE`,
+  `CANDLEOUT` and `CANDLEIN` provide the demo's flickering and center-out
+  candle transitions. `BATTLE` animates a shifting green-purple boundary at
+  LED 28.
 - `output/rig.py` maps a normalized position (0 = rest, 1 = full pull) to an
   angle: linear from `rest` toward `max` (or toward `min` with `invert: true`),
   clamped to `[min, max]`. It moves each servo at most `max_speed_dps`, and
   sends at most one line per servo per tick, only when the angle moves at least
   `min_change_deg`. Returning exactly to rest always sends. All servos are sent
   to rest on startup. With the serial backend, every `resend_s` it sends every
-  servo angle and the LED color again, which repairs any line the firmware
-  discarded (see *LEDs and servo jitter*). The LED color isn't re-sent while an
-  FX is running, because that would end the effect.
+  servo angle and the LED color again as an additional safeguard (see
+  *LEDs and servo jitter*). The LED color isn't re-sent while an FX is running,
+  because that would end the effect.
 - The ears aren't set directly. The rig mixes `head` and `tilt` into them
   (`head.*` in `config/hardware.yaml`): left ear = head + tilt × `tilt_range`,
   right ear = head − tilt × `tilt_range`. Near either end of travel both ears
   shift together so a tilt still shows. Each ear then maps to an angle like
   any other servo, so calibrate them so the head hangs level at rest.
-- `SerialBackend` auto-detects the port, waits for `READY`, and logs everything
-  the Arduino sends back (`ERR <line>` as an error). It sends `PING` whenever it
-  has been quiet for 0.5 s, so the firmware's 1.5 s watchdog only trips if the
-  app stops or the cable is pulled. On exit (including Ctrl+C) all servos go to
-  rest and the LEDs turn off before the port closes.
+- `SerialBackend` auto-detects the port, waits for `READY`, and logs Arduino
+  errors. Every command is acknowledged and retried up to three times if the
+  firmware drops a line during a strip update. Retries reuse their sequence ID,
+  so the board won't apply a command twice if only its acknowledgment was lost.
+  It sends `PING` whenever it has been quiet for 0.5 s, so the firmware's 1.5 s
+  watchdog only trips if the app stops or the cable is pulled. On exit
+  (including Ctrl+C) all servos go to rest and the LEDs turn off before the
+  port closes.
 
 ## Hardware bring-up
 
@@ -317,9 +337,11 @@ library and **FastLED 3.9.x**. FastLED 3.10 adds a Timer1 interrupt that
 clashes with Servo, so the sketch won't link with it.
 
 The easy way: run `.\setup.bat -Firmware` once (`./setup.sh --firmware` on a Mac),
-then `upload_firmware.bat` (`./upload_firmware.sh`) whenever you need to flash.
-It finds the Uno's port; pass `-Port COM3` (or the port as an argument on a Mac)
-if it picks the wrong one.
+then `upload_firmware.bat` whenever you need to flash. On Windows, a successful
+upload automatically launches the live show; press Enter on a blank line to
+start the demo. It finds the Uno's port; pass `-Port COM3` if it picks the wrong
+one. On Mac, `./upload_firmware.sh` flashes only; run `./run.sh --backend serial`
+afterward.
 
 By hand with arduino-cli:
 
@@ -361,7 +383,9 @@ All of them accept `--port COM3`, and all of them send every servo to rest on st
 Click a slider and use the arrow keys to nudge it 1°.
 
 `led_test.py` sets a solid color (RRGGBB or a color name from the character,
-e.g. `magic`) and runs `FIZZLE`, `RAINBOW`, `FLASH` and `OFF`. If red and green
+e.g. `magic`) and runs `FIZZLE`, `RAINBOW`, `FLASH`, `FADE`, `FADETO`,
+`FADEAMBIENT`, `CANDLE`, `CANDLEOUT`, `CANDLEIN`, `SOLID`, `EDGEOUT` and `OFF`.
+If red and green
 look swapped, the strip isn't GRB; change `GRB` in the sketch's
 `FastLED.addLeds` line.
 
@@ -387,11 +411,10 @@ problems that causes:
 - **Lost serial bytes.** Bytes that arrive during an update can be lost, and a
   line with bytes missing can still look valid (`LEAR:120` + `LARM:45` could
   arrive as `LEAR:15`). If anything arrived during an update, the firmware
-  discards the line that spans the gap and replies `ERR <line>`, so a few
-  `ARDUINO REJECTED A LINE` errors in the log while effects run are expected.
-  The app re-sends every servo angle and the LED color every `resend_s`, so a
-  discarded line is corrected within a couple of seconds, or on the servo's
-  next move. A discarded `FX:` line is not repeated.
+  discards the line that spans the gap and replies `ERR <line>`. The app retries
+  every unacknowledged command with the same sequence ID. If the retry limit is
+  reached, the overlay and log show an `ACK TIMEOUT`; flash the current sketch
+  with `upload_firmware.bat` if the board does not support acknowledgments.
 
 If a servo still twitches during the jitter test, the cause is probably
 power or grounding, not the LEDs. Check the shared ground and the supply.

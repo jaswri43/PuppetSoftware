@@ -35,7 +35,8 @@ after calibrating in step 3).
    ```
    upload_firmware.bat
    ```
-4. Wait for **"Done."**
+4. Wait for **"Done."** The Windows `upload_firmware.bat` then starts the live
+   show and leaves it waiting for a blank Enter to start the routine.
 
 If it can't find the Arduino, check the cable, or name the port:
 `upload_firmware.bat -Port COM3`.
@@ -60,23 +61,37 @@ then calibrate.
    - Ears: set both so the head hangs **level** at rest, and give both the
      same amount of lift at max, or every nod will also tilt.
    - Jaw: rest = **closed**.
-4. Press `q` to quit. It prints a few `REST_...` lines.
-5. Paste those lines over the matching ones in
+4. Press `q` to quit. The summary shows each servo's min/rest/max; min and max
+   are saved directly to `config/hardware.yaml` as you press `n` and `x`.
+5. Only rest angles also need to be copied into firmware. Paste the printed
+   `REST_...` lines over the matching ones in
    `firmware/puppet_muscle/puppet_muscle.ino`, then do step 2 again.
 
 ---
 
 ## 4. Run the show
 
-1. Plug in the Arduino and the webcam, and turn on the servo power supply.
+1. Plug in the Arduino and turn on the servo power supply. The webcam starts
+   only when the demo reaches its guest-interaction phase.
 2. Run:
    ```
    run.bat --backend serial
    ```
-3. A debug window opens. Step into the middle of the camera's view: after
-   about a second Ulric notices you.
-4. To stop, press `q` in the debug window (or Ctrl+C in the terminal). The
-   servos go to rest and the lights turn off.
+   (Skip this if `upload_firmware.bat` has already launched the show.)
+3. Ulric waits in the intro's still pose, with the three blue MOON lights and
+   looping ambience. The camera remains off until sleep/wave/mimic mode.
+4. Use these keys in the terminal or debug window:
+   - `q`: return to the resting state from any live-show state.
+   - Enter: play the full demo; when it finishes, webcam interaction begins.
+   - `1`, `2`, `3`: play only the greeting, backstory, or Ride Safety scene,
+     respectively; each returns to rest when finished.
+   - `4`: enter sleep/wave/mimic mode directly. A guest wave wakes Ulric; he
+     plays `UlricHello.wav`, mimics their arms, plays `UlricGoodbye.wav` when
+     they leave, and returns to sleep.
+   - `5`: open Puppeteer mode. Quit it with `q` to return to the live show.
+   - `6`: open servo sliders. Press `q` or close the window to return.
+5. To stop the live show entirely, press Ctrl+C in the terminal or close the
+   debug window. The servos go to rest and the lights turn off.
 
 **Other ways to run it:**
 
@@ -86,6 +101,66 @@ then calibrate.
 | `run.bat --backend serial --no-audio` | Run the show silently |
 | `run.bat --backend serial --source 1` | Use a different webcam |
 | `run.bat --backend serial --port COM3` | The Arduino isn't found automatically |
+| `run.bat --backend serial --mic-device 2` | Optional: override the default mic with input device 2 |
+
+### Using an external webcam
+
+Connect the webcam before starting the show and close other apps that may be
+using it. To try the external camera, run `run.bat --source 1`; camera indexes
+depend on Windows device order, so try `2` or `3` if `1` opens the wrong camera.
+The debug window shows the active feed. Once you find the right index, set
+`camera.source` to that number in `config/vision.yaml` to make it the default.
+If Windows blocks access, enable **Camera access** and **Let desktop apps access
+your camera** in Windows Privacy & security settings.
+
+### Mimic jaw microphone
+
+Mimic mode uses local microphone loudness to move the jaw; it does not send
+audio anywhere. By default, the show automatically uses the Windows default
+recording device, so you only need to choose a device if the webcam microphone
+isn't the default. List available input devices with:
+
+```
+.venv\Scripts\python -m sounddevice
+```
+
+If needed, pass the webcam microphone's device index with `--mic-device`, for
+example `run.bat --backend serial --mic-device 2`. The jaw remains still if no
+usable microphone is available. The webcam pose landmarks do not provide
+reliable mouth-opening data, so Ulric's head stays upright and gently nods
+while mimicking. Blank Enter works in the terminal even with `--no-window`.
+
+---
+
+## Demo intro template
+
+Puppeteer can play the demo routine too:
+
+```
+.venv\Scripts\python tools\puppeteer.py --backend serial
+```
+
+Upload the updated Arduino sketch with `upload_firmware.bat` before testing;
+the scene uses the new fade, candle, `BATTLE`, and `EDGEOUT` lighting effects.
+
+Press Enter on a blank line to start the complete demo routine, or type
+`demo_intro` to test only the timed scene chain. It starts with five seconds of
+a slow, clustered blue light patch,
+followed by a brief white lightning flash, thunder and Ulric's yell. His jaw
+stays open for two seconds, then the greeting plays with volume-based lip sync
+and timed gestures. After a two-second pause, the 34-second backstory plays:
+gold fading in, timed gestures, an edge-to-center blackout, then a purple-green
+battle effect that starts after a quarter-second blackout. It shifts to a
+dark-pink-to-ambient fade from 25 to 31 seconds. The ambient blue has a slow
+moving gradient. Two seconds later, the 61-second ride-safety dialogue plays
+with its gestures, lightning flash, and candle effects; its final light
+transitions finish at about 66.5 seconds. Ulric then slumps to sleep and loops
+`UlricSnore.wav`, with a 0.75-second pause between plays. After the lights
+return, waving triggers `UlricHello.wav` and persistent arm mimic. The ambience
+continues throughout this sleep-and-mimic interaction.
+For camera-driven wave detection and arm mimic, start the live show and press
+Enter on a blank line in its terminal; Puppeteer has no camera.
+Add or replace the audio files as described in `content/ulric/audio/README.md`.
 
 ---
 
@@ -116,7 +191,8 @@ commands; add `--backend serial` to use the real puppet.
 .venv\Scripts\python tools\puppeteer.py --backend serial
 ```
 
-Prints a menu. Type a number or a name and press Enter:
+Prints a menu. Press Enter on a blank line to start the demo, or type a number
+or name and press Enter:
 - **Situations** play a scene straight away: line, movement and lights.
 - **Motions** play just the movement, with no line.
 - **Guest events** (`arrive`, `leave`, `wave`, `too_close`) act as if the
@@ -167,9 +243,12 @@ stops the sweep) or `a` to type angles one at a time. `q` quits.
 ```
 
 A menu: a solid color (RRGGBB or a color name from `character.yaml`), the
-`FIZZLE`, `RAINBOW` and `FLASH` effects, `OFF`, and the **jitter test**, which
-holds a servo still while the rainbow runs. If a servo twitches only during the
-rainbow, see the README. If red and green look swapped, the strip isn't GRB.
+`FIZZLE`, `RAINBOW`, `FLASH`, `MOON`, `LIGHTNING`, `AMBIENT`, `SWEEP`, `SOLID`,
+`EDGEOUT`, `FADETO`, `FADEAMBIENT`, `CANDLE`, `CANDLEOUT` and `CANDLEIN`
+effects, `OFF`,
+and the **jitter test**, which holds a servo still while the rainbow runs. If
+a servo twitches only during the rainbow, see the README. If red and green look
+swapped, the strip isn't GRB.
 
 ### Color picker
 
@@ -281,6 +360,7 @@ mistake, the show won't start and the message says which file and setting to fix
 |---|---|
 | "Not set up yet" | Run `.\setup.bat` |
 | Arduino not found | Check the USB cable; close other programs using it; pass `--port` |
+| `ACK TIMEOUT` for a command | Upload the current sketch with `upload_firmware.bat`; reliable retries require the updated firmware |
 | Servos don't move but the window shows commands | Is the servo power supply on? Is its ground wired to the Arduino's GND? |
 | A servo twitches | Check power and ground wiring first |
 | No sound | Check the laptop volume and that you didn't pass `--no-audio` |

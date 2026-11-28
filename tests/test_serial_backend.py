@@ -45,15 +45,17 @@ def test_waits_for_ready_and_sends_valid_lines(backend):
     assert list(backend.recent_lines) == ["<- READY"]
     backend.send("LEAR:90\n")
     backend.send("LEAR:999\n")  # invalid: never written
-    assert backend._serial.written == ["LEAR:90\n"]
+    assert backend._serial.written == ["@1 LEAR:90\n"]
 
 
 def test_heartbeat_only_when_quiet(backend):
     backend.send("LEAR:90\n")
     backend.tick(time.monotonic())
-    assert backend._serial.written == ["LEAR:90\n"]
+    assert backend._serial.written == ["@1 LEAR:90\n"]
+    backend._serial.incoming = b"ACK 1\r\n"
+    backend.read_lines()
     backend.tick(time.monotonic() + SerialBackend.HEARTBEAT_S)
-    assert backend._serial.written == ["LEAR:90\n", "PING\n"]
+    assert backend._serial.written == ["@1 LEAR:90\n", "PING\n"]
     assert "PING" not in backend.recent_lines  # heartbeats stay out of the overlay
 
 
@@ -66,3 +68,30 @@ def test_received_lines_are_shown_and_err_logged(backend, caplog):
     assert any(r.levelname == "ERROR" and "ERR LEAR:abc" in r.getMessage() for r in caplog.records)
     backend._serial.incoming = b"\n"
     assert backend.read_lines() == ["partial"]
+
+
+def test_commands_retry_with_same_sequence_until_acknowledged(backend):
+    command = "FX:FLASH 500000"
+    backend.send(command + "\n")
+    tagged = "@1 " + command + "\n"
+    assert backend._serial.written == [tagged]
+
+    backend.tick(time.monotonic() + backend.ACK_TIMEOUT_S + 0.01)
+    assert backend._serial.written == [tagged, tagged]
+
+    backend._serial.incoming = b"ACK 1\r\n"
+    assert backend.read_lines() == ["ACK 1"]
+    backend.tick(time.monotonic() + backend.ACK_TIMEOUT_S * 2)
+    assert backend._serial.written.count(tagged) == 2
+    assert not any(line.startswith("!! ACK TIMEOUT") for line in backend.recent_lines)
+
+
+def test_servo_command_retry_exhaustion_is_reported(backend):
+    command = "LEAR:90"
+    backend.send(command + "\n")
+    tagged = "@1 " + command + "\n"
+    for attempt in range(backend.MAX_ATTEMPTS):
+        backend.tick(time.monotonic() + (attempt + 1) * backend.ACK_TIMEOUT_S + 0.01)
+
+    assert backend._serial.written.count(tagged) == backend.MAX_ATTEMPTS
+    assert "!! ACK TIMEOUT @1 LEAR:90" in backend.recent_lines

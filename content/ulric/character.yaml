@@ -247,7 +247,8 @@ show:
 # Situations: one beat of the show. Each plays one of its lines (random, no
 # repeats until all have been used) with an optional motion, led color and
 # fx (FIZZLE | RAINBOW | FLASH | FADE | FADETO | FADEAMBIENT | CANDLE |
-# CANDLEOUT | CANDLEIN | SOLID | EDGEOUT | BATTLE | OFF), and ends when both the line
+# CANDLEOUT | CANDLEIN | SOLID | EDGEOUT | BATTLE | MOON | LIGHTNING | AMBIENT |
+# SWEEP | OFF), and ends when both the line
 # and motion are done. `then` chains into another situation.
 #
 # Lines are text, or {text: ..., file: name.wav} for a recording in

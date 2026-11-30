@@ -9,6 +9,22 @@ double-click the `.bat` files.
 **Mac:** use the `.sh` version of each script (`./setup.sh`, `./run.sh`,
 `./upload_firmware.sh`) and `.venv/bin/python` instead of `.venv\Scripts\python`.
 
+## At the booth: the short version
+
+If the laptop is already set up (step 1) and the Arduino already has the
+firmware (step 2):
+
+1. Plug the Arduino and the webcam into the laptop, and turn on the servo
+   power supply.
+2. Turn the laptop volume up.
+3. Run `./run.bat --backend serial --auto`.
+4. Check the debug window: the camera feed shows, and Ulric is asleep
+   (`show: sleep`). Walk up and stand in the middle of the view to test it.
+5. To stop: press Ctrl+C in the terminal or close the debug window. Ulric
+   goes limp and the lights turn off.
+
+If anything goes wrong, see [Quick fixes](#quick-fixes) at the bottom.
+
 ---
 
 ## 1. First-time setup (once per laptop)
@@ -55,10 +71,10 @@ then calibrate.
 2. Use the arrow keys to move it.
 3. Find **rest** first and press `r`. Then find the lowest safe angle and press
    `n` (min), then the highest safe angle and press `x` (max).
-   - Ears and arms: rest = string slack but not loose. The shipped values
-     come from the wiring team's bench test (rest 0, or 180 for the mirrored
-     servos: left ear and right arm). If a servo buzzes or gets warm while resting, move
-     its rest a few degrees off the end.
+   - Ears and arms: rest = string slack but not loose. The values in the
+     repository were calibrated on the built rig, so you only need to redo
+     this if you re-string or rebuild something. If a servo buzzes or gets
+     warm while resting, move its rest a few degrees off the end.
    - Ears: set both so the head hangs **level** at rest, and give both the
      same amount of lift at max, or every nod will also tilt.
    - Jaw: rest = **closed**.
@@ -72,16 +88,18 @@ then calibrate.
 
 ## 4. Run the show
 
-1. Plug in the Arduino and turn on the servo power supply. The webcam starts
-   only when the demo reaches its guest-interaction phase.
+1. Plug in the Arduino and turn on the servo power supply. The webcam is only
+   switched on in the modes that watch guests (`4`, `7`, and the end of the
+   demo).
 2. Run:
    ```
    ./run.bat --backend serial
    ```
    (Skip this if `upload_firmware.bat` has already launched the show.)
 3. Ulric waits in the intro's still pose, with the three blue MOON lights and
-   looping ambience. The camera remains off until sleep/wave/mimic mode.
-4. Use these keys in the terminal or debug window:
+   looping ambience. The camera is off.
+4. Use these keys in the terminal or debug window. **For a normal day at the
+   booth, use `7`** (the automatic show); Enter is for presentations.
    - `q`: return to the resting state from any live-show state.
    - Enter: play the full demo; when it finishes, webcam interaction begins.
    - `1`, `2`, `3`: play only the greeting, backstory, or Ride Safety scene,
@@ -139,19 +157,18 @@ while mimicking. Blank Enter works in the terminal even with `--no-window`.
 
 ---
 
-## Demo intro template
+## The scripted demo (Enter), scene by scene
 
-Puppeteer can play the demo routine too:
+The demo is a fixed performance for presentations. In the live show, press
+Enter on a blank line to start it. Puppeteer can play it too (without the
+camera, so the wave-and-mimic ending won't react):
 
 ```
 .venv\Scripts\python tools\puppeteer.py --backend serial
 ```
 
-Upload the updated Arduino sketch with `./upload_firmware.bat` before testing;
-the scene uses the new fade, candle, `BATTLE`, and `EDGEOUT` lighting effects.
-
-Press Enter on a blank line to start the complete demo routine, or type
-`demo_intro` to test only the timed scene chain. It starts with five seconds of
+In Puppeteer, press Enter on a blank line to start the complete demo routine,
+or type `demo_intro` to test only the timed scene chain. It starts with five seconds of
 a slow, clustered blue light patch,
 followed by a brief white lightning flash, thunder and Ulric's yell. His jaw
 stays open for two seconds, then the greeting plays with volume-based lip sync
@@ -203,8 +220,8 @@ or name and press Enter:
 - **Situations** play a scene straight away: line, movement and lights.
 - **Motions** play just the movement, with no line.
 - **Guest events** (`arrive`, `leave`, `wave`, `too_close`) act as if the
-  camera saw them, so the show's normal rules apply (e.g. a wave is ignored
-  during the safety talk).
+  camera saw them, so the show's normal rules apply (e.g. a wave during a
+  safety clip is answered when the clip ends).
 - `idle` sends him back to sleep, `menu` shows the list again, `quit` exits.
 
 Options: `--no-audio` (silent, but the jaw still moves), `--extras` (let him
@@ -293,46 +310,45 @@ Paste a code you like into `colors:` at the top of
 
 ---
 
-## 7. What Ulric does
+## 7. What Ulric does (the automatic show)
 
-A normal visit goes in this order:
-**Notice → two safety tips → Watching**, then an extra (story, spell or
-another tip) every 10-15 s until the guest leaves, then **Farewell**. Where a
-moment has several lines, he picks one at random and doesn't repeat a line
-until he has used them all.
+A visit goes in this order: **Asleep → Notice (lightning + greeting) → one
+safety clip → Watching**, then an extra every 4-6 s until the guest leaves,
+then **Farewell** and back to sleep. Where he has several options, he picks
+one at random and doesn't repeat until he has used them all.
 
-| When | Show state | What he does | Lights | Example line |
+| When | Show state | What he does | Lights | Recording |
 |---|---|---|---|---|
-| Nobody there | IDLE | Slumped asleep, head bobbing slowly as he breathes | Dim blue-purple-pink cycle | *(silent)* |
-| A guest stands in the middle of the view for about 1 s | NOTICE | Wakes up, lifts his head to face them, and eyes them suspiciously | Cycle, brighter | "Oh. More of you." |
-| Right after noticing | SAFETY | Wags a hand, looking at it, through two tips: "hands inside" every time, then one of the others | Cycle, brighter | "Hands, arms, feet and legs stay inside the vehicle. Ask me how I learned." |
-| Between everything else | WATCHING | Head upright, slowly bobbing and glancing side to side, arms drifting | Dim blue-purple-pink cycle | *(silent)* |
-| Every 10-15 s while the guest stays (never the same extra twice in a row) | STORY | Tells his story in three short beats, in order | Cycle, brighter | "I was the most feared sorcerer in the land." ... "Then a crow dropped a twig in my morning potion." ... |
-| | SPELL | Both arms up, shaking, then slumps when it fails | Rainbow, then fizzle | "Ancient powers, hear me! Unbind Ulric!" ... "Nothing. Of course." |
-| | TIP | Another safety tip he hasn't given this visit | Cycle, brighter | "Secure your hats, phones and anything loose." |
-| On about 60% of visits, 5-12 s into watching (once per visit) | MIMIC | Copies the guest's arms like a mirror for up to 15 s; stops early once they hold still for 4 s | Cycle, brighter while talking | "Stop copying me. No, wait. I'll copy YOU." ... "Boring. Truly boring." |
-| Guest waves | REACT | Waves back grudgingly, glancing at his hand | Cycle, brighter | "Waving. How original." |
-| Guest gets too close | REACT | Recoils: jerks upright, shakes his head, arms up | Red flash | "Back up! This is my booth!" |
-| Guest leaves (nobody in view for about 2 s) | FAREWELL | Nods | Cycle, brighter | "Enjoy the ride. I'll be here. Forever." |
-| Guest raises both arms | *(no change)* | Nothing yet: detected but ignored until the team decides on a reaction | | |
+| Nobody there | SLEEP | Slumped, head bobbing slowly, snoring | Slow-moving blue | `UlricSnore.wav` (looped) |
+| A guest stands in the middle of the view for about 1 s | NOTICE | Jolts awake with thunder and a yell, then greets them | Lightning, then blue fading to dark red | `thunder.wav`, `UlricYell.wav`, `UlricGreeting.wav` |
+| Right after the greeting | SAFETY | One of five safety clips, with gestures | Varies by clip (red flash with the scream, candles in the "dark" clip) | `UlricSafety1Listen.wav` ... `UlricSafety5Dark.wav` |
+| Between everything else | WATCHING | Head up, facing the guest | Slow-moving blue | *(silent)* |
+| Every 4-6 s while the guest stays (never the same extra twice in a row) | TIP | Another safety clip he hasn't given yet | as above | the safety clips |
+| | SPELL | Both arms up, shaking; the spell fails and he collapses | Rainbow, then fizzle | `FailedGetOutOfJailFreeSpell.wav` + `GeneralSpellFailed.wav`, or `FailedVoodooReleaseSpell.wav` |
+| | STORY | Tells how he became a puppet (34 s) | Gold, then a green-purple battle, then blue | `UlricBackstory.wav` |
+| | MIMIC | A "voodoo curse": copies the guest's arms like a mirror for up to 15 s; stops early once they hold still for 4 s | Purple | `MimicCurse.wav`, then `MimicCurseLifted.wav` (`MadAtMimic.wav` first if they flail nonstop) |
+| Guest waves | REACT | Waves back grudgingly | Blue | `UlricHello.wav` |
+| Guest gets too close | REACT | Recoils: jerks upright, shakes his head, arms up | Red flash | `BACKUP.wav` |
+| Guest leaves (nobody in view for about 2 s) | FAREWELL | Nods, then goes back to sleep | Blue | `UlricGoodbye.wav` |
+| Guest raises both arms | *(no change)* | Nothing yet: detected but ignored until someone adds a reaction | | |
 
 Whenever he talks, his jaw opens and closes with the line.
 
 **What can interrupt what:**
 - **The guest leaving** stops whatever he's doing and goes to the farewell.
 - **A new guest arriving** cuts the farewell short and starts a new visit.
-- **Safety tips** (at the start, or as an extra) can only be interrupted by
+- **Safety clips** (at the start, or as an extra) can only be interrupted by
   the guest leaving.
-- **Waves** only get a reaction while he's watching. They're ignored during
-  extras and mimic.
+- **Waves** get a reaction while he's watching. A wave while he's talking is
+  remembered and answered when the line ends. Waves during mimic are ignored.
 - **Getting too close** gets a reaction while he's watching, and also
-  interrupts a story (even between beats), a spell or a mimic.
-- **A reaction doesn't reset the 10-15 s wait** for the next extra, so a
-  guest who keeps waving can't stop the stories and spells.
+  interrupts a story, a spell or a mimic.
+- **A reaction doesn't reset the wait** for the next extra, so a guest who
+  keeps waving can't stop the stories and spells.
 - He never says two lines at once.
 
-The lines are **placeholders** until the real script is written. All of this
-is set in `content/ulric/character.yaml` (see step 9).
+All of this is set in `content/ulric/character.yaml` (see step 9). The README
+explains [how the show works](README.md#the-show) in more detail.
 
 ---
 
@@ -342,7 +358,7 @@ is set in `content/ulric/character.yaml` (see step 9).
 .venv\Scripts\python -m pytest
 ```
 
-It takes about a second and doesn't need any hardware. Everything should say
+It takes about 15 seconds and doesn't need any hardware. Everything should say
 **passed**. Run it after changing any settings file.
 
 ---
@@ -351,8 +367,8 @@ It takes about a second and doesn't need any hardware. Everything should say
 
 | To change... | Edit |
 |---|---|
-| Lines, motions, light colors, timing | `content/ulric/character.yaml` |
-| Recorded voice lines (WAV files) | put them in `content/ulric/audio/` and add `file: name.wav` to the line |
+| Lines, motions, light colors, timing | `content/ulric/character.yaml` (the comments in it explain each part) |
+| Recorded voice lines (WAV files) | put them in `content/ulric/audio/` and add `file: name.wav` to the line; see `content/ulric/audio/README.md` |
 | How gestures are detected (e.g. how close is "too close") | `config/vision.yaml` |
 | Servo limits, serial port | `config/hardware.yaml` |
 

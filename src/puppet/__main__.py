@@ -1,4 +1,4 @@
-"""python -m puppet [--auto] [--source 0|clip.mp4] [--backend mock|serial] [--port PORT] [--no-window] [--no-audio]
+"""python -m puppet [--auto] [--source 0|clip.mp4] [--backend mock|serial] [--port PORT] [--no-window] [--no-audio] [--mic-device N]
 
 Data flows one way:
   camera -> pose (worker thread) -> presence + gestures -> events

@@ -3,7 +3,8 @@
 A step-by-step guide for running the show on the booth laptop. For details on
 how anything works, see [README.md](README.md).
 
-**Windows:** run the commands below from a terminal opened in this folder, or
+**Windows:** run the commands below from a terminal opened in this folder (the
+VS Code terminal is PowerShell, which needs the `./` in front), or
 double-click the `.bat` files.
 **Mac:** use the `.sh` version of each script (`./setup.sh`, `./run.sh`,
 `./upload_firmware.sh`) and `.venv/bin/python` instead of `.venv\Scripts\python`.
@@ -15,7 +16,7 @@ double-click the `.bat` files.
 1. Copy this project folder onto the laptop (or `git clone` it).
 2. Run:
    ```
-   .\setup.bat -Firmware
+   ./setup.bat -Firmware
    ```
 3. Wait for **"Setup complete."** This takes a few minutes the first time.
 
@@ -33,13 +34,13 @@ after calibrating in step 3).
 2. Close anything else using it (the show, the test tools, the Arduino IDE).
 3. Run:
    ```
-   upload_firmware.bat
+   ./upload_firmware.bat
    ```
 4. Wait for **"Done."** The Windows `upload_firmware.bat` then starts the live
    show and leaves it waiting for a blank Enter to start the routine.
 
 If it can't find the Arduino, check the cable, or name the port:
-`upload_firmware.bat -Port COM3`.
+`./upload_firmware.bat -Port COM3`.
 
 ---
 
@@ -75,7 +76,7 @@ then calibrate.
    only when the demo reaches its guest-interaction phase.
 2. Run:
    ```
-   run.bat --backend serial
+   ./run.bat --backend serial
    ```
    (Skip this if `upload_firmware.bat` has already launched the show.)
 3. Ulric waits in the intro's still pose, with the three blue MOON lights and
@@ -92,8 +93,9 @@ then calibrate.
    - `6`: open servo sliders. Press `q` or close the window to return.
    - `7`: the automatic show, for running the booth unattended. Ulric sleeps
      until a guest walks up, wakes with the lightning, greets them,
-     gives a random safety rule, then mixes in more rules, a spell and his backstory while they wait. He goes back to sleep after they leave. `run.bat --auto` starts
-     straight into it.
+     gives a random safety rule, then mixes in more rules, a spell, his
+     backstory and copying your arms while they wait. He goes back to sleep
+     after they leave. `./run.bat --auto` starts straight into it.
 5. To stop the live show entirely, press Ctrl+C in the terminal or close the
    debug window. The servos go to rest and the lights turn off.
 
@@ -101,17 +103,17 @@ then calibrate.
 
 | Command | When |
 |---|---|
-| `run.bat` | Test without the Arduino (pretends to send commands) |
-| `run.bat --backend serial --auto` | Run the booth unattended (the automatic show) |
-| `run.bat --backend serial --no-audio` | Run the show silently |
-| `run.bat --backend serial --source 1` | Use a different webcam |
-| `run.bat --backend serial --port COM3` | The Arduino isn't found automatically |
-| `run.bat --backend serial --mic-device 2` | Optional: override the default mic with input device 2 |
+| `./run.bat` | Test without the Arduino (pretends to send commands) |
+| `./run.bat --backend serial --auto` | Run the booth unattended (the automatic show) |
+| `./run.bat --backend serial --no-audio` | Run the show silently |
+| `./run.bat --backend serial --source 1` | Use a different webcam |
+| `./run.bat --backend serial --port COM3` | The Arduino isn't found automatically |
+| `./run.bat --backend serial --mic-device 2` | Optional: override the default mic with input device 2 |
 
 ### Using an external webcam
 
 Connect the webcam before starting the show and close other apps that may be
-using it. To try the external camera, run `run.bat --source 1`; camera indexes
+using it. To try the external camera, run `./run.bat --source 1`; camera indexes
 depend on Windows device order, so try `2` or `3` if `1` opens the wrong camera.
 The debug window shows the active feed. Once you find the right index, set
 `camera.source` to that number in `config/vision.yaml` to make it the default.
@@ -130,7 +132,7 @@ isn't the default. List available input devices with:
 ```
 
 If needed, pass the webcam microphone's device index with `--mic-device`, for
-example `run.bat --backend serial --mic-device 2`. The jaw remains still if no
+example `./run.bat --backend serial --mic-device 2`. The jaw remains still if no
 usable microphone is available. The webcam pose landmarks do not provide
 reliable mouth-opening data, so Ulric's head stays upright and gently nods
 while mimicking. Blank Enter works in the terminal even with `--no-window`.
@@ -145,7 +147,7 @@ Puppeteer can play the demo routine too:
 .venv\Scripts\python tools\puppeteer.py --backend serial
 ```
 
-Upload the updated Arduino sketch with `upload_firmware.bat` before testing;
+Upload the updated Arduino sketch with `./upload_firmware.bat` before testing;
 the scene uses the new fade, candle, `BATTLE`, and `EDGEOUT` lighting effects.
 
 Press Enter on a blank line to start the complete demo routine, or type
@@ -363,9 +365,9 @@ mistake, the show won't start and the message says which file and setting to fix
 
 | Problem | Try |
 |---|---|
-| "Not set up yet" | Run `.\setup.bat` |
+| "Not set up yet" | Run `./setup.bat` |
 | Arduino not found | Check the USB cable; close other programs using it; pass `--port` |
-| `ACK TIMEOUT` for a command | Upload the current sketch with `upload_firmware.bat`; reliable retries require the updated firmware |
+| `ACK TIMEOUT` for a command | Upload the current sketch with `./upload_firmware.bat`; reliable retries require the updated firmware |
 | Servos don't move but the window shows commands | Is the servo power supply on? Is its ground wired to the Arduino's GND? |
 | A servo twitches | Check power and ground wiring first |
 | No sound | Check the laptop volume and that you didn't pass `--no-audio` |

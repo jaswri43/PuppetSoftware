@@ -1269,7 +1269,7 @@ def test_presenting_mode_holds_still_and_silent_until_another_mode(project_root,
         assert show.state is State.PRESENT and show.situation == "present"
         rig.tick()
         assert "FX:AMBIENT 5E9FDF" in backend.recent_lines
-        heads, now = [], 1.0
+        heads, tilts, now = [], [], 1.0
         while now < 120.0:  # two minutes: he never moves on, talks or reacts to anyone
             now += 0.05
             for name in (GUEST_ARRIVED, WAVE, TOO_CLOSE, GUEST_LEFT):
@@ -1278,10 +1278,13 @@ def test_presenting_mode_holds_still_and_silent_until_another_mode(project_root,
             rig.tick()
             assert show.state is State.PRESENT and show.line is None
             assert not show.audio.playing(now)
-            assert rig._targets["larm"] == 0.0 and rig._targets["rarm"] == 0.0 and rig._targets["jaw"] == 0.0
-            assert rig._head_pose["tilt"] == 0.0
+            assert rig._targets["jaw"] == 0.0
+            assert max(rig._targets["larm"], rig._targets["rarm"]) <= 0.15  # hands stay low
+            assert abs(rig._head_pose["tilt"]) <= 0.3 + 1e-9  # only small glances
             heads.append(rig._head_pose["head"])
-        assert 0.9 - 1e-9 <= min(heads) and max(heads) <= 0.93 + 1e-9  # head up, barely breathing
+            tilts.append(rig._head_pose["tilt"])
+        assert 0.85 <= min(heads) and max(heads) <= 1.0  # head up throughout
+        assert max(heads) - min(heads) > 0.05 and max(tilts) > 0.2 and min(tilts) < -0.2  # but not frozen
         show.reset(now)
         assert show.state is State.IDLE
     finally:

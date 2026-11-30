@@ -1253,3 +1253,37 @@ def test_talk_motion_config_is_checked(tmp_path, servos, head):
     with pytest.raises(ConfigError, match="nod"):
         load_character(path, channels)
 
+
+
+def test_presenting_mode_holds_still_and_silent_until_another_mode(project_root, tmp_path):
+    cfg = load_config(project_root)
+    backend = MockBackend(tmp_path, recent=100_000)
+    rig = Rig(cfg.hardware.servos, backend, min_change_deg=1,
+              max_step_deg=cfg.hardware.output.max_speed_dps / cfg.hardware.output.rate_hz,
+              head=cfg.hardware.head)
+    show = Show(cfg.character, rig, AudioPlayer(sound=False), 0.0, random.Random(1))
+    try:
+        show.start_demo(0.0)  # something loud and busy is running when he's switched to presenting
+        show.tick(1.0)
+        show.start_present(1.0)
+        assert show.state is State.PRESENT and show.situation == "present"
+        rig.tick()
+        assert "FX:AMBIENT 5E9FDF" in backend.recent_lines
+        heads, now = [], 1.0
+        while now < 120.0:  # two minutes: he never moves on, talks or reacts to anyone
+            now += 0.05
+            for name in (GUEST_ARRIVED, WAVE, TOO_CLOSE, GUEST_LEFT):
+                show.handle(Event(name, now), now)
+            show.tick(now)
+            rig.tick()
+            assert show.state is State.PRESENT and show.line is None
+            assert not show.audio.playing(now)
+            assert rig._targets["larm"] == 0.0 and rig._targets["rarm"] == 0.0 and rig._targets["jaw"] == 0.0
+            assert rig._head_pose["tilt"] == 0.0
+            heads.append(rig._head_pose["head"])
+        assert 0.9 - 1e-9 <= min(heads) and max(heads) <= 0.93 + 1e-9  # head up, barely breathing
+        show.reset(now)
+        assert show.state is State.IDLE
+    finally:
+        show.stop()
+        backend.close()

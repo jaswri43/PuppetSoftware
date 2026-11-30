@@ -52,7 +52,7 @@ def read_console_commands() -> list[str]:
                 continue
             if key in ("\r", "\n"):
                 commands.append("enter")
-            elif key.lower() in "q1234567":
+            elif key.lower() in "q12345678":
                 commands.append(key.lower())
         return commands
 
@@ -148,7 +148,7 @@ def run(cfg: Config, show_window: bool, sound: bool, mic_device: int | str | Non
     loop_fps = 0.0
     commands: deque[str] = deque()
     print("Controls: q rest | Enter full show | 1 greeting | 2 backstory | 3 Ride Safety | "
-          "4 sleep/wave/mimic | 5 Puppeteer | 6 servo sliders | 7 automatic show", flush=True)
+          "4 sleep/wave/mimic | 5 Puppeteer | 6 servo sliders | 7 automatic show | 8 presenting (still, silent)", flush=True)
     try:
         while True:
             now = time.monotonic()
@@ -176,6 +176,9 @@ def run(cfg: Config, show_window: bool, sound: bool, mic_device: int | str | Non
                 elif command == "7":
                     deactivate_webcam()  # fresh presence tracking; it turns back on in his sleep
                     show.start_auto(now)
+                elif command == "8":
+                    deactivate_webcam()
+                    show.start_present(now)
                 elif command == "5":
                     return "puppeteer"
                 elif command == "6":

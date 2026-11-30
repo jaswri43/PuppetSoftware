@@ -296,6 +296,7 @@ class ShowConfig:
     led_quiet: float = 1.0  # stance light brightness while he's quiet (1.0 = colors as written, used while he talks)
     auto_sleep: str | None = None  # situation the automatic show sleeps in between guests; None: no automatic show
     talk_motion: TalkMotion | None = None  # None: he only moves as the motions say
+    present: str | None = None  # situation held, silent, in presenting mode; None: no presenting mode
 
 
 @dataclass(frozen=True)
@@ -874,6 +875,8 @@ def _load_show(show_d: dict, shw: str, channels: set[str], jaw: str, colors: dic
         auto_sleep=(_ref(_get(show_d, "auto_sleep", str, shw), situations, "situation", _label(shw, "auto_sleep"))
                     if "auto_sleep" in show_d else None),
         talk_motion=_load_talk_motion(show_d, shw, channels, jaw) if "talk_motion" in show_d else None,
+        present=(_ref(_get(show_d, "present", str, shw), situations, "situation", _label(shw, "present"))
+                 if "present" in show_d else None),
     )
 
 

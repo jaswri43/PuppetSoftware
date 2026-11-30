@@ -98,6 +98,12 @@ motions:
     tilt: [[0, 0.0]]
     larm: [[0, 0.0]]
     rarm: [[0, 0.0]]
+  present_hold: # presenting mode (key 8): head up and level, arms down, barely breathing
+    loop: true
+    head: [[0, 0.9], [5.0, 0.93], [10.0, 0.9]]
+    tilt: [[0, 0.0]]
+    larm: [[0, 0.0]]
+    rarm: [[0, 0.0]]
   demo_mimic: # stays upright and level, with a small, slow nod
     loop: true
     head: [[0, 0.9], [4.0, 0.98], [8.0, 0.9]]
@@ -200,6 +206,10 @@ show:
   # with the camera on until a guest arrives, and goes back to it after the
   # farewell. A visit is notice -> safety -> watching, with the extras below.
   auto_sleep: asleep
+  # Presenting mode (key 8): Ulric holds this situation, silent and still with
+  # the lights on and the camera off, until another key is pressed. For leaving
+  # him at the front of a room without distracting from a talk.
+  present: present
   # Extras: picked at random while a guest is waiting, never the same one twice
   # in a row. tip = another safety rule, spell = a failed escape spell,
   # story = the backstory, mimic = he copies the guest's arms (see mimic: below).
@@ -359,6 +369,10 @@ situations:
     fx: "AMBIENT demo_blue"
     ambience: {file: demo_ambience.wav, volume: 0.5}
     sound_loop: {file: UlricSnore.wav, volume: 1.0, gap_s: 0.75}
+  # Presenting mode (show.present): no sound, a calm slow-moving blue light.
+  present:
+    motion: present_hold
+    fx: "AMBIENT demo_blue"
   # A guest arrives: the lightning wakes him and he greets them.
   notice:
     motion: demo_jolt

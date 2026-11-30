@@ -141,6 +141,7 @@ While it runs, these keys (in the terminal or the debug window) switch modes:
 | `5` | Puppeteer (`tools/puppeteer.py`); quitting it returns to the show |
 | `6` | Servo sliders (`tools/servo_sliders.py`); closing it returns to the show |
 | `7` | **The automatic show**, for running the booth unattended (also `--auto`) |
+| `8` | **Presenting mode**: head up, still and silent with the lights on, until another key |
 
 The webcam is only switched on in the modes that need it (`4`, `7`, and the
 end of the demo). Each mode is described under [The show](#the-show).

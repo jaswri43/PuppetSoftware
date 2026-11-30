@@ -32,6 +32,10 @@ The automatic show (start_auto) runs those visits unattended: Ulric waits in
 SLEEP (the `show.auto_sleep` situation) instead of IDLE, a guest arriving
 starts NOTICE, and after the FAREWELL he goes back to SLEEP.
 
+PRESENT (start_present, `show.present`) is for leaving Ulric at the front of
+a room during a talk: he holds that situation silently, ignoring guests, until
+another mode is chosen.
+
 The blank-Enter demo ends in SLEEP. A guest wave triggers UlricHello.wav and then
 persistent arm mimic; guest-left returns him to sleep.
 
@@ -94,6 +98,7 @@ class State(Enum):
     MIMIC = "mimic"
     SLEEP = "sleep"
     FAREWELL = "farewell"
+    PRESENT = "present"
 
 
 # What each state does once its situation (and any `then` chain) finishes.
@@ -163,6 +168,8 @@ class Show:
 
     def handle(self, event: Event, now: float) -> None:
         name = event.name
+        if self.state is State.PRESENT:
+            return
         if self._demo_session_active:
             if (name == GUEST_LEFT and self._demo_interaction_active
                     and self.state not in (State.SLEEP, State.FAREWELL)):
@@ -197,7 +204,8 @@ class Show:
     def tick(self, now: float) -> None:
         """Once per main-loop tick: move the state machine on if it's time, then drive the rig."""
         # At most one of these happens per tick, checked in this order:
-        if self.situation is not None and self.state is not State.SLEEP and self._situation_done(now):
+        if (self.situation is not None and self.state not in (State.SLEEP, State.PRESENT)
+                and self._situation_done(now)):
             # The current beat finished: play the next one in its `then:` chain,
             # or move on to the state that follows this one.
             then = self.c.situations[self.situation].then
@@ -281,6 +289,17 @@ class Show:
         self._auto = True
         self._enter(State.SLEEP, now, self.cfg.auto_sleep)
 
+    def start_present(self, now: float) -> None:
+        """Presenting mode: hold show.present, silent and still with the lights on, until another mode starts."""
+        if self.cfg.present is None:
+            raise ValueError("character.yaml has no show.present, so there's no presenting mode")
+        self._auto = False
+        self._demo_session_active = False
+        self._demo_interaction_active = False
+        self._single_demo_part = False
+        self._wake_to_mimic = False
+        self._enter(State.PRESENT, now, self.cfg.present)
+
     def start_demo(self, now: float) -> None:
         """Start the full demo routine and its sleep-to-wave interaction loop."""
         if self._demo_session_active and not self._demo_interaction_active:
@@ -333,10 +352,11 @@ class Show:
             log.info("show: %s -> %s", self.state.value, state.value)
         previous = self.state
         self._resume = None
-        if state in (State.IDLE, State.SLEEP, State.NOTICE, State.FAREWELL):
+        if state in (State.IDLE, State.SLEEP, State.NOTICE, State.FAREWELL, State.PRESENT):
             self._pending = None  # a gesture from the last guest doesn't carry over
-        if state is State.IDLE:
+        if state in (State.IDLE, State.PRESENT):
             self.audio.stop_all()
+        if state is State.IDLE:
             if self.cfg.idle.ambience is not None:
                 ambience = self.cfg.idle.ambience
                 self.audio.play_ambience(ambience.path, ambience.volume)

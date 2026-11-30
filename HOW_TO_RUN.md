@@ -114,6 +114,9 @@ then calibrate.
      gives a random safety rule, then mixes in more rules, a spell, his
      backstory and copying your arms while they wait. He goes back to sleep
      after they leave. `./run.bat --auto` starts straight into it.
+   - `8`: presenting mode, for leaving Ulric at the front of a room during a
+     talk. He holds his head up with his arms down, barely moving, with a calm
+     blue light, no sound and the camera off, until you press another key.
 5. To stop the live show entirely, press Ctrl+C in the terminal or close the
    debug window. The servos go to rest and the lights turn off.
 

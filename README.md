@@ -1,21 +1,55 @@
-# PuppetSoftware
+# PuppetSoftware: Ulric the Unbound
 
-Laptop "brain" for a marionette-style animatronic in a ride queue. A webcam
-watches guests; MediaPipe pose detection drives presence tracking and gesture
-classification; events turn into simple text commands sent over USB serial to
-an Arduino that pulls four strings (one on each ear, which raise and tilt the
-head, plus the left and right arms), opens and closes the jaw with a micro
-servo in the head, and runs a 60-LED WS2812B strip.
+**Ulric the Unbound** is a string-driven marionette animatronic for a ride
+queue, built by The Puppet Masters (UF TPED Interactive Design team). Ulric
+is a bitter sorcerer cursed into a puppet. He gives ride safety rules in
+character and reacts to the guests in front of him.
 
-The show turns what the camera sees into Ulric's behavior: lines through
-the laptop speakers, keyframed motion, jaw sync and lights. See *The show*
-below.
+This repository holds everything that makes him move:
 
-- **Running the booth?** Follow [HOW_TO_RUN.md](HOW_TO_RUN.md).
-- **What is being built, and why?** [ulric_project_spec.md](ulric_project_spec.md)
-  is the team's source of truth for the character, hardware and decisions.
-- **Reading the code?** Start with `src/puppet/__init__.py`, which lists every
-  module in the order data flows through them, then `src/puppet/__main__.py`.
+- the laptop "brain" (Python): a webcam watches guests, MediaPipe pose
+  detection works out who is there and what they're doing, and the show
+  turns that into voice lines, motion and lights;
+- the Arduino firmware: it pulls four strings (one on each ear, which raise
+  and tilt the head, plus the left and right arms), opens and closes the jaw
+  with a micro servo in the head, and runs a 60-LED WS2812B strip;
+- the physical build guide for the puppet and booth.
+
+## Start here
+
+| You want to... | Read |
+|---|---|
+| Run the booth (set up a laptop, flash the Arduino, start the show) | [HOW_TO_RUN.md](HOW_TO_RUN.md) |
+| Build the puppet, booth and electronics | [BUILD_INSTRUCTIONS.md](BUILD_INSTRUCTIONS.md) |
+| Understand what was designed and why (character, hardware, decisions) | [ulric_project_spec.md](ulric_project_spec.md) |
+| Change what Ulric says and does | [The show](#the-show) below, then `content/ulric/character.yaml` |
+| Add or replace voice recordings | [content/ulric/audio/README.md](content/ulric/audio/README.md) |
+| Understand or change the code | This README, then `src/puppet/__init__.py` (a module map in the order data flows) and `src/puppet/__main__.py` |
+
+**Quickest way to see it working** (no Arduino needed): run `setup.bat`
+(`./setup.sh` on a Mac), then `run.bat --auto` (`./run.sh --auto`), and stand
+in front of the webcam. The debug window shows what the puppet would do.
+
+## Project status (handoff, November 2026)
+
+**Working:** the full show runs on the built rig: the scripted demo, the
+sleep/wave/mimic interaction and the unattended automatic show, all with
+Ulric's recorded voice lines, motion, jaw sync and lighting effects. The
+servos are calibrated (`config/hardware.yaml`), and the 249 automated tests
+pass.
+
+**Known limitations and open items** (more in
+[spec section 12](ulric_project_spec.md#12-open-decisions)):
+
+- Vision thresholds were tuned in testing, not at the final booth. Retune
+  `config/vision.yaml` at the real camera height and with kid-height guests.
+- `arms_up` is detected but Ulric doesn't react to it yet (see
+  `show.reacts` in `character.yaml`).
+- With two people crossing very close, the tracker can follow the wrong
+  person (see *How detection works*).
+- The right arm is on D13, which twitches once when the Arduino resets
+  (harmless; see *Wiring*).
+- `content/ulric/audio/easter_egg.wav` is recorded but not used anywhere yet.
 
 ```
 camera ─► pose (worker thread) ─► presence ─┐
@@ -26,19 +60,29 @@ camera ─► pose (worker thread) ─► presence ─┐
 ## Project layout
 
 ```
+README.md                this file: overview, how it works, settings reference
+HOW_TO_RUN.md            step-by-step guide for whoever runs the booth
+BUILD_INSTRUCTIONS.md    parts list and physical build (puppet, booth, electronics)
+ulric_project_spec.md    the team's design decisions and open questions
+
+setup.* run.* upload_firmware.*   the scripts you run (.bat on Windows, .sh on Mac/Linux)
+
 config/            settings: app.yaml (which character, mock or real Arduino),
-                   hardware.yaml (servo pins/limits), vision.yaml (detection thresholds)
+                   hardware.yaml (servo calibration), vision.yaml (detection thresholds)
 content/ulric/     the character: character.yaml (lines, motions, colors, show timing)
                    and audio/ (voice recordings)
 src/puppet/        the Python app (python -m puppet); see src/puppet/__init__.py for a module map
-firmware/          the Arduino sketch (puppet_muscle.ino)
+  vision/          camera, pose detection, presence, gestures, debug window
+  show/            Ulric's state machine, motion, audio, mimic
+  output/          servo mapping, the serial protocol, the Arduino connection
+firmware/          the Arduino sketch (puppet_muscle/puppet_muscle.ino)
 tools/             puppeteer (trigger Ulric's actions by hand, no camera),
                    mimic_test (just mimic mode, with the camera),
                    bench tools for the real rig: servo_test, servo_sliders,
-                   calibrate, led_test, color_picker, and download_model (fetches the pose model; setup runs it)
+                   calibrate, led_test, color_picker (they share _bench.py),
+                   and download_model (fetches the pose model; setup runs it)
 tests/             automated tests (no hardware or webcam needed)
 scripts/           helpers the .bat files call; you don't run these directly
-setup.* run.* upload_firmware.*   the scripts you run (.bat on Windows, .sh on Mac/Linux)
 models/, logs/     created on first run; not in git
 ```
 
@@ -75,39 +119,31 @@ for audio.
 `run.bat` / `./run.sh` pass their options through to `python -m puppet`:
 
 ```bash
-run.bat                               # show controller; webcam starts for guest interaction
+run.bat                               # start resting; pick a mode with the keys below (mock backend)
+run.bat --auto                        # start straight in the automatic show
 run.bat --source 1                    # another webcam
 run.bat --source clips/wave.mp4       # recorded clip (loops)
 run.bat --no-window                   # headless; Ctrl+C to quit
 run.bat --no-audio                    # don't play voice lines (timing and jaw still run)
+run.bat --mic-device 2                # microphone for the jaw during demo mimic (default: system input)
 run.bat --backend serial              # real Arduino (see Hardware bring-up)
 run.bat --backend serial --port COM3  # ...on a specific port
 ```
 
-In the live show, press `q` to return to rest, Enter for the full demo, `1`-`3`
-for an individual demo scene, `4` for sleep/wave/mimic, `5` for Puppeteer,
-`6` for servo sliders, or `7` for the automatic show. Guests leaving the camera
-trigger `UlricGoodbye.wav`. Puppeteer and servo sliders return to the resting
-show when closed.
+While it runs, these keys (in the terminal or the debug window) switch modes:
 
-**The automatic show** (`7`, or start with `run.bat --auto`) runs the booth
-unattended. Ulric sleeps and snores with the camera on. When a guest arrives,
-lightning wakes him, he greets them (`UlricGreeting.wav`), and gives one safety
-clip picked at random (`UlricSafety1Listen.wav` to `UlricSafety5Dark.wav`, all
-cut from `UlricRideSafety.wav`). While the guest stays, every 4-6 s he does one
-of: another safety clip (no repeats until all five have played), one of two
-failed escape spells, the backstory, or copying the guest's arms (a "voodoo
-curse": `MimicCurse.wav` to start, `MimicCurseLifted.wav` to end, and
-`MadAtMimic.wav` first if the guest keeps yanking his arms around nonstop).
-He also reacts to waves (`UlricHello.wav`) and getting too close
-(`BACKUP.wav`). A gesture he can't answer straight away (mid-line) is
-remembered (`remember_s`) and answered when the line ends, then the show
-carries on; he only remembers one at a time. Getting too close still cuts
-the backstory, spell or copying short. When the guest leaves he says
-goodbye and goes back to sleep.
+| Key | Mode |
+|---|---|
+| `q` | Back to rest: the intro's still pose, blue moonlight and ambience. Camera off. |
+| Enter | The full scripted demo, ending in sleep/wave/mimic |
+| `1` / `2` / `3` | Just the greeting / backstory / ride-safety scene, then back to rest |
+| `4` | Sleep/wave/mimic: asleep until a guest waves, then he copies their arms until they leave |
+| `5` | Puppeteer (`tools/puppeteer.py`); quitting it returns to the show |
+| `6` | Servo sliders (`tools/servo_sliders.py`); closing it returns to the show |
+| `7` | **The automatic show**, for running the booth unattended (also `--auto`) |
 
-A situation with `one_of: [a, b, c]` plays one of those situations instead,
-in a shuffled rotation; choosers with the same list share it.
+The webcam is only switched on in the modes that need it (`4`, `7`, and the
+end of the demo). Each mode is described under [The show](#the-show).
 
 Video files loop and use their own timeline (frame index / fps), and every
 processed frame goes through the logic, so the same clip produces the same
@@ -204,48 +240,102 @@ leaves while someone else stays in view, that person takes over without a
 ## The show
 
 `show/show.py` is Ulric's state machine. Everything he says and does is in
-`content/ulric/character.yaml`, so the code holds no character content.
+`content/ulric/character.yaml`, so the code holds no character content. To
+change a line, a motion, a color or a timing, edit that file; you shouldn't
+need to touch Python.
+
+### The modes
+
+The show starts **resting** (`IDLE`): Ulric hangs still under blue moonlight
+with the ambience looping, and the camera is off. From there, the keys under
+[Running](#running) pick a mode.
+
+**The automatic show** (`7`, or `--auto`) is the one to use at the booth. It
+runs unattended, one visit per guest:
 
 ```
-IDLE ─guest_arrived─► NOTICE ─► SAFETY ─► WATCHING ◄──► STORY / SPELL / TIP (random extra every 10-15 s)
-                                             │   ▲
-                                             └───┴──► MIMIC (some visits, once)
-  ▲                                          │  ▲
-  │                               wave, too_close  └─ REACT
-  └──── FAREWELL ◄──guest_left── (from any state)
+SLEEP ─guest_arrived─► NOTICE ─► SAFETY ─► WATCHING ◄──► extra every 4-6 s:
+  ▲                    lightning, one random  │  ▲        TIP / SPELL / STORY / MIMIC
+  │                    then greeting  safety  │  │
+  │                                    clip   ▼  │
+  │                                wave, too_close ─► REACT
+  └── FAREWELL ◄── guest_left (from any state)
 ```
 
-- **A visit:** Ulric notices the guest, gives two safety tips ("hands inside"
-  always, then one of the others), then watches. While the guest stays, an
-  extra (a three-beat story, a failed escape spell, or another tip) starts
-  every `extra_gap_s`, never the same extra twice in a row. A reaction doesn't
-  restart that wait.
-- **Rules from the spec:**
-  - The guest leaving beats everything, and a new guest arriving cuts the
-    farewell short.
-  - SAFETY, and a TIP extra, are only interrupted by the guest leaving.
-  - Gestures react from WATCHING. `too_close` may also cut short a story or a
-    spell, but waves are ignored during extras.
-  - Dialogue lines never overlap; ambience and one-shot sounds can play underneath.
-  - `arms_up` is detected but ignored until a reaction is added for it (spec
-    section 9).
-- **Mimic** (`show.mimic`, optional): on `chance` of visits, `wait_s` into
-  WATCHING, Ulric copies the guest's arms (mirrored by default, arms only) for
-  up to `duration_s`. It ends early once the guest's wrists have stayed within
-  `still_threshold_sw` for `still_s`, and happens once per visit. Arm position
-  comes from wrist height relative to the shoulder in shoulder widths
-  (`wrist_range_sw`), smoothed by `smoothing_s`. Waves are ignored during it,
-  and `too_close` interrupts it. Optional `start` / `end` situations add a
-  line. A fully pulled arm puts Ulric's hand at about eye level, so the
-  mapping's top end is the guest's wrist at about eye level; tune it with
-  real guests.
+- **Asleep** (the `asleep` situation): he slumps and snores, camera on.
+- **A guest arrives** (stands in the middle of the view for about 1 s):
+  lightning and thunder wake him (`notice`), he greets them (`greeting`,
+  `UlricGreeting.wav`), then gives one safety clip picked at random
+  (`safety`: `UlricSafety1Listen.wav` to `UlricSafety5Dark.wav`, all cut from
+  `UlricRideSafety.wav`).
+- **While the guest waits**, after a quiet 4-6 s (`extra_gap_s`) he does one
+  of the `extras`, never the same one twice in a row:
+  - `tip`: another safety clip (they share one rotation with `safety`, so no
+    clip repeats until all five have played);
+  - `spell`: one of two failed escape spells (`spell_moon`, `spell_voodoo`);
+  - `story`: the backstory (`UlricBackstory.wav`);
+  - `mimic`: a "voodoo curse" makes him copy the guest's arms (see *Mimic*
+    below).
+- **Reactions:** a wave gets `UlricHello.wav`; getting too close gets
+  `BACKUP.wav` with a red flash.
+- **The guest leaves** (nobody in view for about 2 s): `UlricGoodbye.wav`,
+  then back to sleep.
+
+**The scripted demo** (Enter) is a fixed, roughly two-minute performance for
+presentations: 5 s of stillness and moonlight, a lightning strike that wakes
+him, the greeting, the backstory, the full ride-safety speech, then he falls
+asleep. The scenes are `demo_intro` → `demo_lightning` → `demo_greeting` →
+`demo_backstory` → `demo_ride_safety` → `demo_sleep_transition`, chained with
+`then:`. Keys `1`-`3` play one of the three speeches on its own.
+
+**Sleep/wave/mimic** (`4`, and the end of the demo): he sleeps until a guest
+waves, says hello (`demo_wave_back`), then copies their arms for as long as
+they stay. In this mode the jaw follows the laptop microphone (the guest's
+voice), so if the guest talks, Ulric "talks" too. When they leave he says
+goodbye and goes back to sleep.
+
+### Rules
+
+- The guest leaving beats everything, and a new guest arriving cuts the
+  farewell short.
+- A safety clip (at the start, or as a `tip` extra) is only interrupted by
+  the guest leaving.
+- Gestures get a reaction from WATCHING. `too_close` may also cut short a
+  story, a spell or a mimic (its `interrupts:` list).
+- A gesture that can't be answered yet (he's mid-line) is remembered for
+  `remember_s` and answered as soon as the line ends; then the show carries
+  on. Only one is remembered at a time, and nothing is remembered during a
+  mimic or a reaction.
+- A reaction doesn't restart the wait for the next extra, so a guest who
+  keeps waving can't hold the extras off.
+- Dialogue lines never overlap; ambience and one-shot sounds can play underneath.
+- `arms_up` is detected but ignored until a reaction is added for it under
+  `show.reacts`.
+
+### How the content works
+
+- **Mimic** (`show.mimic`): Ulric copies the guest's arms (mirrored by
+  default, arms only) for up to `duration_s`. In the automatic show it's one
+  of the extras (`chance: 0`, so it never also starts on its own timer). It
+  opens with `mimic_start`, ends early once the guest's wrists have stayed
+  within `still_threshold_sw` for `still_s`, and closes with `mimic_end`. A
+  guest who keeps their arms moving nonstop for `mad_busy_s` gets
+  `mimic_mad` instead. Arm position comes from wrist height relative to the
+  shoulder in shoulder widths (`wrist_range_sw`), smoothed by `smoothing_s`.
+  A fully pulled arm puts Ulric's hand at about eye level, so the mapping's
+  top end is the guest's wrist at about eye level; tune it with real guests.
 - **Situations** are the beats of the show: optional dialogue, a motion, lights,
-  a looping ambience bed and/or a one-shot sound effect. A timed beat can use
-  `duration_s` without dialogue, and `jaw_open_s` adds a timed full-open jaw
-  cue. A situation ends when its dialogue, motion and timed holds finish.
-  `then:` chains one situation into the next (safety → tip,
-  spell → spell_fail, and the demo intro). The whole chain counts as one state.
-  Lines are picked at random, with no repeats until every line has been used.
+  a looping ambience bed and/or a one-shot sound effect. Timed cues inside a
+  situation (`fx_cues`, `sound_cues`, `jaw_cues`) fire at a set number of
+  seconds in, which is how the long speeches sync lights to the recording.
+  A timed beat can use `duration_s` without dialogue, and `jaw_open_s` adds a
+  timed full-open jaw cue. A situation ends when its dialogue, motion and
+  timed holds finish. `then:` chains one situation into the next (spell_moon
+  → spell_fail, notice → greeting, and the whole demo). The whole chain counts
+  as one state. A situation with `one_of: [a, b, c]` plays one of those
+  situations instead, in a shuffled rotation; choosers with the same list
+  share it. Lines are picked at random, with no repeats until every line has
+  been used.
 - **Motions** are keyframes per channel (`[seconds, position]`), eased
   between keyframes. Each **stance** (idle, watching) has a pose, an optional
   looping motion for when nothing else is happening, and a light: one color,
@@ -260,15 +350,19 @@ IDLE ─guest_arrived─► NOTICE ─► SAFETY ─► WATCHING ◄──► ST
   Asleep (idle) he slumps and breathes; awake, the watching pose holds the
   head nearly upright (0.9) so nods and sighs dip down from there, and he
   glances toward whichever hand he's moving.
-- **The jaw** follows only the loudness of dialogue, sampled every 30 ms.
-  Ambience and sound effects can overlap dialogue but never affect the jaw.
-  Loudness below `jaw.threshold` keeps it shut; a situation may also request
-  a timed full-open cue with `jaw_open_s`.
-- **Voice lines:** a line can be just text, which makes it a silent stand-in.
-  It's timed by word count, shown as a subtitle, and still moves the jaw. Add
-  `file: name.wav` and put the recording in `content/ulric/audio/` to use real
-  audio; a missing file falls back to the stand-in with a warning. Use 16-bit
-  PCM WAV files. The current lines are **placeholders**.
+- **The jaw** follows the loudness of dialogue, sampled every 30 ms.
+  Ambience and one-shot sound effects can overlap dialogue but never affect
+  the jaw. Two exceptions: a `sound_loop` (the snoring) moves it, and during
+  the sleep/wave/mimic mode the microphone does. Loudness below
+  `jaw.threshold` keeps it shut; `jaw_open_s` and `jaw_cues` hold it fully
+  open for a set time (the yell, the scream).
+- **Voice lines:** every line has a recording in `content/ulric/audio/`
+  (`file: name.wav`); its `text` is the subtitle in the debug window. A line
+  can also be just text, which makes it a silent stand-in: it's timed by word
+  count, shown as a subtitle, and still moves the jaw. That's handy for
+  drafting a new line before it's recorded. A missing file falls back to the
+  stand-in with a warning. Use 16-bit PCM WAV files; see
+  [the audio README](content/ulric/audio/README.md).
 
 ## Output
 
@@ -323,9 +417,11 @@ IDLE ─guest_arrived─► NOTICE ─► SAFETY ─► WATCHING ◄──► ST
   forward), and pulling the left ear more than the right makes him look left.
 - Two MG996Rs pull the arm strings on spools. A full pull puts the hands at
   about eye level. The other two MG996Rs are spares and aren't connected.
-- The left ear and right arm servos are mounted mirrored: they rest at 180
-  and pull toward 0 (`invert: true`). All the string servos use the full 0-180
-  range, as in the wiring team's bench test.
+- The left ear and right arm servos are mounted mirrored: they rest at a high
+  angle and pull toward 0 (`invert: true`). The exact rest / min / max of every
+  servo was calibrated on the built rig and lives in `config/hardware.yaml`;
+  if you rebuild or re-string anything, recalibrate (see *Bench test and
+  calibrate*).
 - The right arm is on D13, which is also the Uno's onboard LED. The
   bootloader blinks it on every reset (including each time the app opens the
   port), so that arm may twitch once at startup. That's harmless; move it to

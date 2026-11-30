@@ -9,8 +9,8 @@ name from the menu. There are three kinds:
 
   guest events  arrive, leave, wave, ... These go through the show's normal
                 rules, as if the camera had seen them, so you can walk through
-                a whole visit. Like the real show, Ulric ignores some of them
-                at some moments (e.g. a wave during the safety talk).
+                a whole visit. Like the real show, Ulric holds some of them
+                until his line ends (e.g. a wave during a safety clip).
   situations    one beat (line, motion and lights), played straight away,
                 whatever he's doing. Afterwards he waits in the watching pose.
   motions       just the movement, played once over whatever he's doing,

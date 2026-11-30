@@ -1,8 +1,8 @@
 # Ulric the Unbound: Project Spec
 
-**Last updated: November 28, 2026.** Merged from the mechanical/general, software, and creative chats, with conflicts between them resolved by Jason.
+**Last updated: November 30, 2026 (handoff to the club).** Merged from the mechanical/general, software, and creative chats, with conflicts between them resolved by Jason.
 
-**How to use this file:** This is the source of truth for every chat in the Puppet Master project. If anything in a chat conflicts with this file, point out the conflict instead of guessing. When a decision changes, update this file and re-upload it.
+**How to use this file:** This is the team's record of what was decided and why. It was originally kept as the shared reference for the project's AI chats, which is why it's written as a list of decisions. If anything elsewhere conflicts with it, point out the conflict instead of guessing, and when a decision changes, update this file. For how to run the booth, see `HOW_TO_RUN.md`; for how the software works, see `README.md`.
 
 ---
 
@@ -86,10 +86,11 @@
   Windows system input device is used, with `--mic-device` as an override.
 - **Ambient bed:** loops through the active scene, including the demo's
   sleep-and-mimic interaction, and stops when the show returns to idle.
-- **Demo recordings:** `demo_ambience.wav`, `thunder.wav`, `UlricYell.wav`,
-  `UlricGreeting.wav`, `UlricBackstory.wav`, `UlricRideSafety.wav`,
-  `UlricSnore.wav`, and `UlricHello.wav` are in
-  `content/ulric/audio/`; `Scream.wav` is a timed sound effect.
+- **Recordings:** all of Ulric's lines are recorded and in
+  `content/ulric/audio/` (greeting, backstory, the full ride-safety speech
+  plus five clips cut from it, two failed spells, mimic lines, hello,
+  back-up, goodbye, snore, yell, thunder, scream, ambience).
+  `content/ulric/audio/README.md` lists every file and where it's used.
 
 ## 9. Software
 
@@ -99,12 +100,12 @@
 - **Content outside code:** lines, audio files, colors, motions, and mimic settings in `content/ulric/character.yaml`; vision thresholds in `config/vision.yaml`; servo calibration and serial settings in `config/hardware.yaml`.
 - **Motion:** content uses normalized positions (0.0 rest to 1.0 fully raised); the rig converts them to calibrated angles. The laptop streams servo targets at about 40 Hz.
 - **Serial protocol (115200 baud, newline-terminated):** `LEAR:`, `REAR:`, `LARM:`, `RARM:`, `JAW:` with 0–180; `LED:<RRGGBB>`; `FX:FIZZLE`, `FX:RAINBOW`, `FX:FLASH <RRGGBB>`, `FX:FADE <RRGGBB>`, `FX:FADETO <RRGGBB>`, `FX:FADEAMBIENT <RRGGBB>`, `FX:CANDLE <RRGGBB>`, `FX:CANDLEOUT <RRGGBB>`, `FX:CANDLEIN <RRGGBB>`, `FX:SOLID <RRGGBB>`, `FX:EDGEOUT <RRGGBB>`, `FX:BATTLE`, `FX:MOON`, `FX:LIGHTNING <RRGGBB>`, `FX:AMBIENT <RRGGBB>`, `FX:SWEEP <RRGGBB>`, `FX:OFF`; `PING` → `PONG`. Arduino prints `READY` on boot, replies `ERR <line>` to bad input, clamps angles to 0–180. Watchdog: no command for 1.5 s eases servos to rest and dims LEDs; the laptop heartbeats at least every 0.5 s.
-- **Vision:** MediaPipe Tasks PoseLandmarker (full model, lite fallback), up to 2 people, the person with the widest shoulders is the guest. Gesture distances measured in shoulder widths.
+- **Vision:** MediaPipe Tasks PoseLandmarker (full model, lite fallback), up to 2 people, the guest is picked by closeness (shoulder width) and nearness to the center of the view, then tracked stickily so they aren't swapped for someone passing by. Gesture distances measured in shoulder widths.
 - **Detections working:** arriving (centered about 1 s), lingering (about 8 s), leaving (no one for about 2 s), wave (3 side-to-side reversals within about 1.5 s), arms up (both wrists above head), too close (shoulders over about 45% of frame width).
-- **Known issue:** moving people confuse which person is the guest; a sticky-tracking fix was written but may not have been run.
-- **Built:** Arduino firmware (`firmware/puppet_muscle/puppet_muscle.ino`), real serial backend (`--backend serial`; mock is default), `tools/servo_test.py`, `tools/calibrate.py`, `tools/led_test.py` with a jitter test.
-- **Arms-up and other interactions:** TBD. Jason is workshopping Ulric's voice lines, interactions, and movements before deciding whether arms-up stays as a trigger (it's unlikely unprompted in a queue).
-- **Show states:** Idle, Notice, Watching, React, Safety, Mimic, Sleep, Story, Spell, Farewell, plus the Enter-started demo sequence. A blank Enter in the show terminal starts the demo from a normal show state; pressing it again during sleep restarts the routine. The demo ends in sleep; a wave starts `UlricHello.wav` then persistent arm mimic, and guest-left returns Ulric to sleep.
+- **Known issue:** sticky tracking (`PrimaryTracker`) fixed most guest confusion, but if two people cross very close together the tracker can still follow the wrong one.
+- **Built:** Arduino firmware (`firmware/puppet_muscle/puppet_muscle.ino`) with acknowledged, retried commands; real serial backend (`--backend serial`; mock is default); the automatic show, the scripted demo and sleep/wave/mimic mode; bench tools `servo_test`, `servo_sliders`, `calibrate`, `led_test` (with a jitter test) and `color_picker`; `puppeteer` and `mimic_test`; one-command setup scripts; 249 automated tests.
+- **Arms-up:** detected, but Ulric doesn't react to it; no reaction was decided (it's unlikely unprompted in a queue). Add one under `show.reacts` in `character.yaml` if wanted.
+- **Show states:** Idle, Notice, Watching, React, Safety, Mimic, Sleep, Story, Spell, Farewell, plus three modes: the automatic show (key 7 or `--auto`: sleeps until a guest arrives, runs a visit, sleeps again; this is the booth mode), the Enter-started demo sequence, and sleep/wave/mimic (key 4). A blank Enter in the show terminal starts the demo from a normal show state; pressing it again during sleep restarts the routine. The demo ends in sleep; a wave starts `UlricHello.wav` then persistent arm mimic, and guest-left returns Ulric to sleep.
 - **Mimic mode:** normal visits may still use the configured optional mimic. In the demo interaction, arm mimic persists until the guest-left event. Local microphone RMS drives the jaw; pose landmarks do not provide reliable mouth-opening data, so the head stays upright with a slight nod.
 - **Thresholds** need retuning at the real camera height and with kid-height guests.
 

@@ -1,62 +1,81 @@
 # Ulric's audio
 
-Put 16-bit PCM WAV files here (mono or stereo, any sample rate). The demo intro
-uses the ambience, thunder, yell, greeting, backstory, ride-safety, snore, and
-hello recordings here.
+Every sound Ulric makes is a WAV file in this folder, referenced by name from
+`../character.yaml`. Files must be **16-bit PCM WAV** (mono or stereo, any
+sample rate).
+
+## What each file is for
+
+| File | Kind | Used by (situation in `character.yaml`) |
+|---|---|---|
+| `demo_ambience.wav` | ambience (loops) | resting state, `demo_intro`, `asleep` |
+| `thunder.wav` | sound effect | `demo_lightning`, `notice` (the lightning that wakes him) |
+| `UlricYell.wav` | sound effect | `demo_lightning`, `notice` (plays together with the thunder) |
+| `UlricGreeting.wav` | dialogue | `demo_greeting`, `greeting` |
+| `UlricBackstory.wav` | dialogue (34 s) | `demo_backstory`, `story` |
+| `UlricRideSafety.wav` | dialogue (61 s) | `demo_ride_safety` (the full speech, demo only) |
+| `UlricSafety1Listen.wav` ... `UlricSafety5Dark.wav` | dialogue | `safety_listen`, `safety_seat`, `safety_limbs`, `safety_belongings`, `safety_dark`: the ride-safety speech cut into five clips for the automatic show |
+| `Scream.wav` | sound effect (timed cue) | `demo_ride_safety` at 30.75 s, `safety_limbs` at 5.65 s |
+| `UlricSnore.wav` | sound loop | `demo_sleep_transition`, `demo_sleep`, `asleep` |
+| `UlricHello.wav` | dialogue | `demo_wave_back`, `wave` (reaction to a wave) |
+| `BACKUP.wav` | dialogue | `too_close` (reaction to a guest getting too close) |
+| `UlricGoodbye.wav` | dialogue | `farewell` |
+| `FailedGetOutOfJailFreeSpell.wav` | dialogue | `spell_moon` |
+| `GeneralSpellFailed.wav` | dialogue | `spell_fail` (follows `spell_moon`) |
+| `FailedVoodooReleaseSpell.wav` | dialogue | `spell_voodoo` (the failure "agh" is at 3.45 s) |
+| `MimicCurse.wav` | dialogue | `mimic_start` |
+| `MimicCurseLifted.wav` | dialogue | `mimic_end` |
+| `MadAtMimic.wav` | dialogue | `mimic_mad` |
+| `easter_egg.wav` | *(not used yet)* | recorded, but nothing in `character.yaml` plays it |
+
+Despite its name, `BACKUP.wav` isn't a backup copy of anything: it's Ulric
+telling a guest to back up. Don't delete it.
+
+## The four kinds of sound
 
 ```yaml
 situations:
-  demo_intro:
-    ambience: {file: demo_ambience.wav, volume: 0.5}  # loops while active
-  demo_lightning:
-    sound:
+  example:
+    lines:                                              # dialogue: drives the jaw
+      - {text: "Subtitle text", file: MyLine.wav, volume: 1.0}
+    ambience: {file: demo_ambience.wav, volume: 0.5}    # loops under everything
+    sound:                                              # one-shot effects, start with the situation
       - {file: thunder.wav, volume: 1.0}
-      - {file: UlricYell.wav, volume: 1.0}  # sound effects overlap
-  demo_greeting:
-    lines:
-      - {text: "Ulric greeting", file: UlricGreeting.wav, volume: 1.0}
-  demo_backstory:
-    lines:
-      - {text: "Ulric backstory", file: UlricBackstory.wav, volume: 1.0}
-  demo_ride_safety:
-    lines:
-      - {text: "Ulric ride safety", file: UlricRideSafety.wav, volume: 1.0}
-    sound_cues:
-      - at_s: 30.75
+    sound_cues:                                         # one-shot effects at a time into the situation
+      - at_s: 5.65
         sound: {file: Scream.wav, volume: 1.0}
-  demo_sleep_transition:
-    sound_loop: {file: UlricSnore.wav, volume: 1.0, gap_s: 0.75}
-  demo_wave_back:
-    lines:
-      - {text: "Ulric hello", file: UlricHello.wav, volume: 1.0}
+    sound_loop: {file: UlricSnore.wav, volume: 1.0, gap_s: 0.75}  # repeats with a gap; moves the jaw
 ```
 
-Save your own recordings with those filenames, or change the corresponding
-entries in `../character.yaml`. The lightning plays thunder and Ulric's yell
-together; the ambience loops beneath them and continues throughout the routine
-and its sleep-and-mimic interaction, until the show returns to idle. The
-greeting recording plays after the lightning sequence; after it ends, the demo waits two seconds and starts
-UlricBackstory.wav. Two seconds after the backstory, it starts
-UlricRideSafety.wav. At the end of ride-safety, the show enters sleep and loops
-UlricSnore.wav with a 0.75-second silence between repetitions. A guest wave
-triggers UlricHello.wav; after it ends, Ulric mimics the guest until they leave.
-The greeting, backstory, ride-safety, and hello recordings are dialogue tracks;
-only dialogue drives jaw movement during those clips, except for timed jaw
-cues. During mimic, local microphone RMS drives the jaw. The timed Scream.wav
-effect plays over the ride-safety dialogue and does not affect jaw movement.
-Lightning uses a separate timed two-second jaw-open cue.
+- **Dialogue** (`lines`) is the only kind that drives the jaw (plus
+  `sound_loop`, so he "snores" with his mouth). Two lines never overlap. The
+  `text` is shown as a subtitle in the debug window.
+- **Ambience** loops until the show changes scene or returns to rest. Edit
+  ambience WAVs so they loop smoothly.
+- **Sound effects** (`sound`, `sound_cues`) play over everything and don't
+  move the jaw. Use `jaw_open_s` or `jaw_cues` in the situation if the jaw
+  should open for a yell or a scream.
+- `volume` goes from `0.0` (silent) to `1.0` (as recorded). It doesn't change
+  how far the jaw opens.
 
-The microphone stays local. The show automatically uses the Windows default
-recording device, so manual selection is only needed if the webcam microphone
-isn't the default. Run
-`.venv\Scripts\python -m sounddevice` to list input devices. Pose landmarks do
-not measure mouth opening reliably, so head motion is not mimicked and the head
-stays straight.
+## Adding or replacing a recording
 
-Set each audio file's `volume` independently from `0.0` (silent) to `1.0`
-(original level); for example, `0.5` halves the sample amplitude. This playback
-gain does not alter the dialogue envelope that drives the jaw.
+1. Save it here as a 16-bit PCM WAV.
+2. To replace a line, give it the same filename. To add one, add
+   `{text: "...", file: NewFile.wav, volume: 1.0}` to a situation's `lines:`
+   in `character.yaml`. If a situation has several lines, Ulric picks one at
+   random each time.
+3. Run the tests (`.venv\Scripts\python -m pytest`), then restart the show.
 
-If a dialogue file is not present, the program warns and uses a silent
-stand-in, which still moves the jaw. Missing ambience or sound-effect files
-warn and are skipped. Edit ambient WAVs to have a smooth loop point.
+If a dialogue file is missing, the show warns and uses a silent stand-in that
+still moves the jaw for about as long as the text takes to say. Missing
+ambience or sound-effect files are skipped with a warning.
+
+## Microphone (sleep/wave/mimic mode)
+
+While Ulric copies a guest's arms in sleep/wave/mimic mode (key `4`, or the
+end of the demo), the laptop microphone's loudness moves his jaw. The sound
+stays on the laptop; nothing is recorded or sent anywhere. It uses the
+system's default recording device. To pick another, list devices with
+`.venv\Scripts\python -m sounddevice` and pass `--mic-device <number>` to
+`run.bat`.

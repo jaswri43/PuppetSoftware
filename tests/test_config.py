@@ -1,3 +1,4 @@
+import re
 import shutil
 
 import pytest
@@ -159,9 +160,12 @@ def test_update_servo_value_edits_one_number_and_keeps_comments(project_root, tm
     root = copy_project(project_root, tmp_path)
     path = root / "config" / "hardware.yaml"
     before = path.read_bytes()
+    # Read the current line rather than hardcoding it, so recalibrating the
+    # real rig (which rewrites these numbers) doesn't break this test.
+    old_line = re.search(rb"larm: \{cmd: LARM, rest: \d+, min: \d+, max: \d+", before).group()
+    new_line = re.sub(rb"max: \d+$", b"max: 140", old_line)
     hw = update_servo_value(path, "larm", "max", 140)
     assert hw.servos["larm"].max == 140
-    old_line, new_line = b"{cmd: LARM, rest: 0, min: 0, max: 180", b"{cmd: LARM, rest: 0, min: 0, max: 140"
     assert path.read_bytes() == before.replace(old_line, new_line)
     assert load_config(root).hardware.servos["larm"].max == 140
 

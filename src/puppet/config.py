@@ -273,6 +273,17 @@ class MimicConfig:
 
 
 @dataclass(frozen=True)
+class TalkMotion:
+    """Small movement layered on top of every motion while a line plays, so he doesn't talk frozen."""
+
+    nod: float                 # head dips up to this much on his loudest words
+    sway: float                # slow side-to-side tilt drift, up to this much either way
+    hands: float               # each arm drifts up by up to this much, out of step with the other
+    arms: tuple[str, ...]      # arm channels the hands drift moves
+    smoothing_s: float = 0.2   # how slowly the nod follows his loudness (bigger = calmer)
+
+
+@dataclass(frozen=True)
 class ShowConfig:
     idle: Stance
     watching: Stance
@@ -284,6 +295,7 @@ class ShowConfig:
     mimic: MimicConfig | None = None  # None: no mimic mode
     led_quiet: float = 1.0  # stance light brightness while he's quiet (1.0 = colors as written, used while he talks)
     auto_sleep: str | None = None  # situation the automatic show sleeps in between guests; None: no automatic show
+    talk_motion: TalkMotion | None = None  # None: he only moves as the motions say
 
 
 @dataclass(frozen=True)
@@ -861,6 +873,22 @@ def _load_show(show_d: dict, shw: str, channels: set[str], jaw: str, colors: dic
         led_quiet=_num(show_d, "led_quiet", shw, 0, 1) if "led_quiet" in show_d else 1.0,
         auto_sleep=(_ref(_get(show_d, "auto_sleep", str, shw), situations, "situation", _label(shw, "auto_sleep"))
                     if "auto_sleep" in show_d else None),
+        talk_motion=_load_talk_motion(show_d, shw, channels, jaw) if "talk_motion" in show_d else None,
+    )
+
+
+def _load_talk_motion(show_d: dict, shw: str, channels: set[str], jaw: str) -> TalkMotion:
+    td, tw = _sub(show_d, "talk_motion", shw)
+    arms = tuple(_channel_ref(ch, channels, jaw, _label(tw, "arms")) for ch in _get(td, "arms", list, tw))
+    for ch in (HEAD_CHANNEL, TILT_CHANNEL):
+        if ch not in channels:
+            raise ConfigError(f"{tw} needs the {ch!r} channel (a head section in hardware.yaml)")
+    return TalkMotion(
+        nod=_num(td, "nod", tw, 0, 0.5),
+        sway=_num(td, "sway", tw, 0, 1),
+        hands=_num(td, "hands", tw, 0, 0.5),
+        arms=arms,
+        smoothing_s=_num(td, "smoothing_s", tw, 0, 2) if "smoothing_s" in td else 0.2,
     )
 
 

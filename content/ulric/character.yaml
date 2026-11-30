@@ -218,6 +218,16 @@ show:
   jaw:
     channel: jaw
     threshold: 0.1   # loudness below this keeps the jaw shut (stops chattering on quiet sounds)
+  # Passive movement while he talks, layered on top of every scene's motion so
+  # he never speaks frozen. It fades in and out with each line. Remove this
+  # block to turn it off, or set any amount to 0. Sizes are in the same units
+  # as motions (each 0.1 of head or arm is about 18 degrees of servo turn).
+  talk_motion:
+    nod: 0.08        # head dips up to this much on his loudest words
+    sway: 0.15       # slow side-to-side tilt, up to this much either way
+    hands: 0.06      # each hand drifts up by up to this much, out of step
+    arms: [larm, rarm]
+    smoothing_s: 0.2 # how slowly the nod follows his voice (bigger = calmer, smaller = twitchier)
   # Mimic: Ulric copies the guest's arms. In the automatic show it's one of
   # the extras above. Waves are ignored during it.
   mimic:

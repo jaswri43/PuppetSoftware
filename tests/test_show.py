@@ -5,11 +5,12 @@ import numpy as np
 import pytest
 from conftest import make_pose
 
-from puppet.config import load_character, load_config
+from puppet.config import ConfigError, TalkMotion, load_character, load_config
 from puppet.events import ARMS_UP, GUEST_ARRIVED, GUEST_LEFT, TOO_CLOSE, WAVE, Event
 from puppet.output.backends import MockBackend
 from puppet.output.rig import Rig
 from puppet.show.audio import AudioPlayer, Clip
+from puppet.show.motion import sample
 from puppet.show.show import Show, State, cycle_color, scale_color
 
 CHARACTER = """
@@ -103,6 +104,11 @@ class Harness:
     def _note(self):
         if self.show.state is not self.states[-1]:
             self.states.append(self.show.state)
+
+
+def no_talk_motion(character):
+    """The character without its talk_motion layer, for checking the keyframed choreography exactly."""
+    return replace(character, show=replace(character.show, talk_motion=None))
 
 
 @pytest.fixture
@@ -280,7 +286,7 @@ def test_demo_intro_runs_greeting_and_backstory_with_timed_gestures_and_lights(p
               max_step_deg=cfg.hardware.output.max_speed_dps / cfg.hardware.output.rate_hz,
               head=cfg.hardware.head)
     audio = TrackingAudio()
-    show = Show(cfg.character, rig, audio, 0.0, random.Random(1))
+    show = Show(no_talk_motion(cfg.character), rig, audio, 0.0, random.Random(1))
     greeting_line = cfg.character.situations["demo_greeting"].lines[0]
     show.clips[greeting_line] = Clip(greeting_line.text, 23.04, np.full(768, 0.6, np.float32))
     backstory_line = cfg.character.situations["demo_backstory"].lines[0]
@@ -414,7 +420,7 @@ def test_demo_ride_safety_runs_timed_motions_jaw_and_lights(project_root, tmp_pa
     audio = AudioPlayer(sound=False)
     played_effects = []
     audio.play_effect = lambda path, volume=1.0: played_effects.append((path, volume))
-    show = Show(cfg.character, rig, audio, 0.0, random.Random(1))
+    show = Show(no_talk_motion(cfg.character), rig, audio, 0.0, random.Random(1))
     line = cfg.character.situations["demo_ride_safety"].lines[0]
     show.clips[line] = Clip(line.text, 60.885, np.zeros(2030, np.float32))
     try:
@@ -1190,3 +1196,60 @@ def test_both_spells_play_and_only_the_moon_spell_gets_nothing_of_course(project
     finally:
         show.stop()
         backend.close()
+
+
+def test_talk_motion_moves_him_only_while_he_talks(make):
+    talk = TalkMotion(nod=0.1, sway=0.3, hands=0.1, arms=("larm", "rarm"), smoothing_s=0.0)
+    h = make(talk_motion=talk)
+    h.event(GUEST_ARRIVED)
+    h.run_until(State.WATCHING)
+    h.run(1.0)  # quiet: the stance alone
+    assert h.rig._head_pose["tilt"] == 0.0
+    assert h.rig._targets["larm"] == 0.0 and h.rig._targets["rarm"] == 0.0
+
+    line = h.show.c.situations["story"].lines[0]
+    h.show.clips[line] = Clip(line.text, 10.0, np.full(400, 0.8, np.float32))
+    h.show.perform("story", h.t)  # a 10 s line at loudness 0.8; its motion lifts the left arm
+    tilts, larms, rarms = [], [], []
+    for _ in range(80):  # 4 s, past the 0.3 s fade-in
+        h.run(0.05)
+        motion = h.show.c.motions["long"]
+        tilts.append(h.rig._head_pose["tilt"])
+        larms.append(h.rig._targets["larm"] - sample(motion, h.t - h.show._motion_start)["larm"])
+        rarms.append(h.rig._targets["rarm"])
+    assert max(tilts) - min(tilts) > 0.05 and max(abs(x) for x in tilts) <= 0.3 + 1e-9
+    assert 0.0 <= min(larms) and max(larms) <= 0.1 + 1e-9 and max(larms) > 0.02
+    assert 0.0 <= min(rarms) and max(rarms) <= 0.1 + 1e-9 and max(rarms) > 0.02
+    # The nod: the stance holds the head at 0.3 (plus its sway loop); loudness 0.8 dips it 0.08.
+    watching = h.show.c.motions["sway"]
+    expected = sample(watching, h.t - h.show._t0)["head"] - 0.1 * 0.8
+    assert h.rig._head_pose["head"] == pytest.approx(expected)
+
+
+def test_talk_motion_leaves_mimicked_arms_alone(make, character):
+    talk = TalkMotion(nod=0.1, sway=0.3, hands=0.1, arms=("larm", "rarm"), smoothing_s=0.0)
+    h = make(talk_motion=talk, mimic=replace(character.show.mimic, chance=1.0, wait_s=(0.5, 0.5)))
+    h.event(GUEST_ARRIVED)
+    h.run_until(State.MIMIC)  # mimic_start's line plays while he copies the (absent) guest
+    h.run(1.0)
+    assert h.show.audio.playing(h.t)
+    assert h.rig._targets["larm"] == 0.0 and h.rig._targets["rarm"] == 0.0
+
+
+def test_talk_motion_config_is_checked(tmp_path, servos, head):
+    channels = set(servos) - {head.left_ear, head.right_ear} | {"head", "tilt"}
+    path = tmp_path / "t" / "character.yaml"
+    path.parent.mkdir()
+    ok = CHARACTER.replace("  jaw: {channel: jaw, threshold: 0.1}\n",
+                           "  jaw: {channel: jaw, threshold: 0.1}\n"
+                           "  talk_motion: {nod: 0.08, sway: 0.15, hands: 0.06, arms: [larm, rarm]}\n")
+    path.write_text(ok, encoding="utf-8")
+    talk = load_character(path, channels).show.talk_motion
+    assert talk == TalkMotion(nod=0.08, sway=0.15, hands=0.06, arms=("larm", "rarm"), smoothing_s=0.2)
+    path.write_text(ok.replace("arms: [larm, rarm]", "arms: [jaw]"), encoding="utf-8")
+    with pytest.raises(ConfigError, match="follows the audio"):
+        load_character(path, channels)
+    path.write_text(ok.replace("nod: 0.08", "nod: 2"), encoding="utf-8")
+    with pytest.raises(ConfigError, match="nod"):
+        load_character(path, channels)
+

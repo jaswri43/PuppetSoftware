@@ -43,11 +43,12 @@ in content/<theme>/character.yaml; nothing here is Ulric-specific.
 from __future__ import annotations
 
 import logging
+import math
 import random
 from enum import Enum
 from typing import Any
 
-from puppet.config import CharacterConfig, JawCue, Line, SoundCue, Stance
+from puppet.config import HEAD_CHANNEL, TILT_CHANNEL, CharacterConfig, JawCue, Line, SoundCue, Stance, TalkMotion
 from puppet.events import GUEST_ARRIVED, GUEST_LEFT, WAVE, Event
 from puppet.output.rig import Rig
 from puppet.show.audio import AudioPlayer, Clip, MicrophoneInput, load_clip
@@ -133,6 +134,7 @@ class Show:
         self._stance_fx_key = None
         self._glow = 0.0            # stance light, 0.0 = quiet brightness to 1.0 = talking brightness
         self._last_drive = now
+        self._talk_level = 0.0      # his loudness, smoothed, for the talk_motion nod
 
         self.state = State.IDLE
         self.situation: str | None = None  # playing now
@@ -514,6 +516,12 @@ class Show:
             targets.update(self.mimic.targets)
         if self._mimicking and self._demo_session_active:
             targets.update(sample(self.c.motions["demo_mimic"], now - self._mimic_start))
+        dt, self._last_drive = max(0.0, now - self._last_drive), now
+        talking = 1.0 if self.audio.playing(now) else 0.0
+        step = dt / LED_GLOW_S
+        self._glow = min(talking, self._glow + step) if talking > self._glow else max(talking, self._glow - step)
+        if self.cfg.talk_motion is not None:
+            self._add_talk_motion(targets, self.cfg.talk_motion, now, dt)
         level = self.audio.level(now)
         if self._mimicking and not self.audio.playing(now) and self.microphone is not None:
             level = self.microphone.level
@@ -523,10 +531,6 @@ class Show:
             targets[self.cfg.jaw_channel] = 1.0
         else:
             targets[self.cfg.jaw_channel] = level if level >= self.cfg.jaw_threshold else 0.0
-        dt, self._last_drive = max(0.0, now - self._last_drive), now
-        talking = 1.0 if self.audio.playing(now) else 0.0
-        step = dt / LED_GLOW_S
-        self._glow = min(talking, self._glow + step) if talking > self._glow else max(talking, self._glow - step)
         if self._led_override:
             self._stance_fx_key = None
         elif stance.fx is not None:
@@ -542,3 +546,27 @@ class Show:
             self.rig.set_led(scale_color(color, round((quiet + (1 - quiet) * self._glow) * 20) / 20))
         for ch, pos in targets.items():
             self.rig.set(ch, pos)
+
+    def _add_talk_motion(self, targets: dict[str, float], talk: TalkMotion, now: float, dt: float) -> None:
+        """While a line plays, layer a small nod, sway and hand drift over whatever the motion says.
+
+        The nod follows his (smoothed) loudness, so his head dips on the words
+        he leans on. The sway and hand drift are slow sine waves at unrelated
+        speeds, so they don't visibly repeat. All of it fades in and out with
+        the line (the same fade as the stance light). The rig clamps the result
+        to each channel's range. Arms are left alone while he copies a guest.
+        """
+        level = self.audio.level(now) if self.audio.playing(now) else 0.0
+        k = 1.0 if talk.smoothing_s <= 0 else min(1.0, dt / talk.smoothing_s)
+        self._talk_level += (level - self._talk_level) * k
+        g = self._glow
+        if g <= 0.0:
+            return
+        t = now - self._t0
+        targets[HEAD_CHANNEL] -= g * talk.nod * self._talk_level
+        wave = (math.sin(2 * math.pi * 0.11 * t) + 0.6 * math.sin(2 * math.pi * 0.27 * t + 1.3)) / 1.6
+        targets[TILT_CHANNEL] += g * talk.sway * wave
+        if not self._mimicking:
+            for i, ch in enumerate(talk.arms):
+                phase = 2 * math.pi * (0.17 + 0.06 * i) * t + 2.1 * i
+                targets[ch] += g * talk.hands * (0.5 - 0.5 * math.cos(phase))

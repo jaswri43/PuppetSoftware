@@ -223,8 +223,8 @@ show:
   # block to turn it off, or set any amount to 0. Sizes are in the same units
   # as motions (each 0.1 of head or arm is about 18 degrees of servo turn).
   talk_motion:
-    nod: 0.22        # head dips up to this much on his loudest words
-    sway: 0.5        # slow side-to-side tilt, up to this much either way
+    nod: 0.44        # head dips up to this much on his loudest words
+    sway: 1.0        # slow side-to-side tilt, up to this much either way
     hands: 0.28      # each hand drifts up by up to this much, out of step
     arms: [larm, rarm]
     smoothing_s: 0.2 # how slowly the nod follows his voice (bigger = calmer, smaller = twitchier)

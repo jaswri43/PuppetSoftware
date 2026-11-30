@@ -1,4 +1,4 @@
-"""python -m puppet [--source 0|clip.mp4] [--backend mock|serial] [--port PORT] [--no-window] [--no-audio]
+"""python -m puppet [--auto] [--source 0|clip.mp4] [--backend mock|serial] [--port PORT] [--no-window] [--no-audio]
 
 Data flows one way:
   camera -> pose (worker thread) -> presence + gestures -> events
@@ -52,7 +52,7 @@ def read_console_commands() -> list[str]:
                 continue
             if key in ("\r", "\n"):
                 commands.append("enter")
-            elif key.lower() in "q123456":
+            elif key.lower() in "q1234567":
                 commands.append(key.lower())
         return commands
 
@@ -67,6 +67,8 @@ def read_console_commands() -> list[str]:
 
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
     p = argparse.ArgumentParser(prog="puppet", description=__doc__.splitlines()[0])
+    p.add_argument("--auto", action="store_true",
+                   help="start in the automatic show (Ulric sleeps until a guest walks up); same as key 7")
     p.add_argument("--source", help="webcam index or video file (default: config/vision.yaml)")
     p.add_argument("--backend", choices=("mock", "serial"), help="default: config/app.yaml")
     p.add_argument("--port", help="serial port, e.g. COM3 (default: config/hardware.yaml)")
@@ -87,7 +89,8 @@ def apply_overrides(cfg: Config, args: argparse.Namespace) -> Config:
     return cfg
 
 
-def run(cfg: Config, show_window: bool, sound: bool, mic_device: int | str | None = None) -> str | None:
+def run(cfg: Config, show_window: bool, sound: bool, mic_device: int | str | None = None,
+        auto: bool = False) -> str | None:
     # ---- start the controller now; activate camera + vision only for guest interaction
     cam_cfg = cfg.vision.camera
     backend = make_backend(cfg)
@@ -132,8 +135,10 @@ def run(cfg: Config, show_window: bool, sound: bool, mic_device: int | str | Non
         worker.start()
         log.info("webcam interaction active, source=%r", cam_cfg.source)
 
-    log.info("running %s with %s backend; webcam starts for sleep/wave/mimic mode",
+    log.info("running %s with %s backend; webcam starts for sleep/wave/mimic mode and the automatic show",
              cfg.character.name, cfg.app.backend)
+    if auto:
+        show.start_auto(time.monotonic())  # the main loop turns the webcam on, since he's asleep
 
     # ---- main loop, out.rate_hz times a second
     period = 1.0 / out.rate_hz
@@ -143,7 +148,7 @@ def run(cfg: Config, show_window: bool, sound: bool, mic_device: int | str | Non
     loop_fps = 0.0
     commands: deque[str] = deque()
     print("Controls: q rest | Enter full show | 1 greeting | 2 backstory | 3 Ride Safety | "
-          "4 sleep/wave/mimic | 5 Puppeteer | 6 servo sliders", flush=True)
+          "4 sleep/wave/mimic | 5 Puppeteer | 6 servo sliders | 7 automatic show", flush=True)
     try:
         while True:
             now = time.monotonic()
@@ -168,6 +173,9 @@ def run(cfg: Config, show_window: bool, sound: bool, mic_device: int | str | Non
                 elif command == "4":
                     deactivate_webcam()
                     show.start_interaction(now)
+                elif command == "7":
+                    deactivate_webcam()  # fresh presence tracking; it turns back on in his sleep
+                    show.start_auto(now)
                 elif command == "5":
                     return "puppeteer"
                 elif command == "6":
@@ -279,7 +287,8 @@ def main(argv: list[str] | None = None) -> int:
         cfg = apply_overrides(load_config(), args)
         mic_device = int(args.mic_device) if args.mic_device and args.mic_device.isdigit() else args.mic_device
         while True:
-            mode = run(cfg, show_window=not args.no_window, sound=not args.no_audio, mic_device=mic_device)
+            mode = run(cfg, show_window=not args.no_window, sound=not args.no_audio, mic_device=mic_device,
+                       auto=args.auto)
             if mode is None:
                 break
             launch_tool(mode, cfg, args.port, sound=not args.no_audio)

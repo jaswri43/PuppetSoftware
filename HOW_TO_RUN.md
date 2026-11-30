@@ -90,6 +90,10 @@ then calibrate.
      they leave, and returns to sleep.
    - `5`: open Puppeteer mode. Quit it with `q` to return to the live show.
    - `6`: open servo sliders. Press `q` or close the window to return.
+   - `7`: the automatic show, for running the booth unattended. Ulric sleeps
+     until a guest walks up, wakes with the lightning, greets them,
+     gives a random safety rule, then mixes in more rules, a spell and his backstory while they wait. He goes back to sleep after they leave. `run.bat --auto` starts
+     straight into it.
 5. To stop the live show entirely, press Ctrl+C in the terminal or close the
    debug window. The servos go to rest and the lights turn off.
 
@@ -98,6 +102,7 @@ then calibrate.
 | Command | When |
 |---|---|
 | `run.bat` | Test without the Arduino (pretends to send commands) |
+| `run.bat --backend serial --auto` | Run the booth unattended (the automatic show) |
 | `run.bat --backend serial --no-audio` | Run the show silently |
 | `run.bat --backend serial --source 1` | Use a different webcam |
 | `run.bat --backend serial --port COM3` | The Arduino isn't found automatically |

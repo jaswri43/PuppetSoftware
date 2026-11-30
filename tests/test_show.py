@@ -876,3 +876,253 @@ def test_reset_goes_straight_to_idle(make):
     h.run_until(State.SAFETY)
     h.show.reset(h.t)
     assert h.show.state is State.IDLE and h.show.line is None
+
+
+def _project_show(project_root, tmp_path, audio=None):
+    cfg = load_config(project_root)
+    backend = MockBackend(tmp_path, recent=100_000)
+    rig = Rig(cfg.hardware.servos, backend, min_change_deg=1,
+              max_step_deg=cfg.hardware.output.max_speed_dps / cfg.hardware.output.rate_hz,
+              head=cfg.hardware.head)
+    show = Show(cfg.character, rig, audio or AudioPlayer(sound=False), 0.0, random.Random(1))
+    return cfg, backend, rig, show
+
+
+def _tick_until(show, state, now, limit=200.0, step=0.25):
+    end = now + limit
+    while show.state is not state:
+        assert now < end, f"never reached {state}; stuck in {show.state} ({show.situation})"
+        now += step
+        show.tick(now)
+    return now
+
+
+def test_auto_show_sleeps_wakes_for_a_guest_runs_the_safety_clips_and_sleeps_again(project_root, tmp_path):
+    cfg, backend, rig, show = _project_show(project_root, tmp_path)
+    try:
+        show.start_auto(0.0)
+        assert show.state is State.SLEEP and show.situation == "asleep"
+        show.handle(Event(WAVE, 0.5), 0.5)          # waves don't wake him
+        show.handle(Event(GUEST_LEFT, 0.6), 0.6)    # nobody to say goodbye to
+        assert show.state is State.SLEEP and show.line is None
+
+        show.handle(Event(GUEST_ARRIVED, 1.0), 1.0)
+        assert show.state is State.NOTICE and show.situation == "notice"
+        played, now = [], 1.0
+        while show.state is not State.WATCHING:
+            assert now < 200, show.situation
+            if show.situation and (not played or played[-1] != show.situation):
+                played.append(show.situation)
+            now += 0.25
+            show.tick(now)
+        rules = ["safety_listen", "safety_seat", "safety_limbs", "safety_belongings", "safety_dark"]
+        assert played[:2] == ["notice", "greeting"] and len(played) == 3 and played[2] in rules
+        assert cfg.character.situations["safety_listen"].lines[0].file.name == "UlricSafety1Listen.wav"
+
+        show.handle(Event(WAVE, now), now)
+        assert show.state is State.REACT and show.situation == "wave"
+        now = _tick_until(show, State.WATCHING, now)
+
+        show.handle(Event(GUEST_LEFT, now), now)
+        assert show.state is State.FAREWELL and show.line == "Goodbye"
+        now = _tick_until(show, State.SLEEP, now)
+        assert show.situation == "asleep"
+
+        # The next guest gets the whole visit again.
+        show.handle(Event(GUEST_ARRIVED, now + 1), now + 1)
+        assert show.state is State.NOTICE
+    finally:
+        show.stop()
+        backend.close()
+
+
+def test_auto_show_a_new_guest_cuts_the_farewell_short(project_root, tmp_path):
+    _, backend, _, show = _project_show(project_root, tmp_path)
+    try:
+        show.start_auto(0.0)
+        show.handle(Event(GUEST_ARRIVED, 1.0), 1.0)
+        show.handle(Event(GUEST_LEFT, 2.0), 2.0)
+        assert show.state is State.FAREWELL
+        show.handle(Event(GUEST_ARRIVED, 2.5), 2.5)
+        assert show.state is State.NOTICE
+    finally:
+        show.stop()
+        backend.close()
+
+
+def test_auto_show_story_plays_the_backstory_and_too_close_cuts_it(project_root, tmp_path):
+    _, backend, _, show = _project_show(project_root, tmp_path)
+    try:
+        show.start_auto(0.0)
+        show.handle(Event(GUEST_ARRIVED, 1.0), 1.0)
+        now = _tick_until(show, State.WATCHING, 1.0)
+        now = _tick_until(show, State.STORY, now, limit=1000.0)  # extras are random; wait for the story
+        assert show.situation == "story" and show.line == "Ulric backstory"
+        show.handle(Event(TOO_CLOSE, now), now)
+        assert show.state is State.REACT and show.situation == "too_close"
+    finally:
+        show.stop()
+        backend.close()
+
+
+def test_keys_leave_the_auto_show(project_root, tmp_path):
+    _, backend, _, show = _project_show(project_root, tmp_path)
+    try:
+        show.start_auto(0.0)
+        show.reset(0.1)
+        assert show.state is State.IDLE
+        show.handle(Event(GUEST_LEFT, 0.2), 0.2)
+        show.handle(Event(GUEST_ARRIVED, 0.3), 0.3)  # resting mode isn't the automatic show, but still visits
+        assert show.state is State.NOTICE
+        show.handle(Event(GUEST_LEFT, 0.4), 0.4)
+        _tick_until(show, State.IDLE, 0.4)            # and goes back to rest, not to sleep
+    finally:
+        show.stop()
+        backend.close()
+
+
+def test_start_auto_needs_auto_sleep(make):
+    h = make()
+    with pytest.raises(ValueError, match="auto_sleep"):
+        h.show.start_auto(0.0)
+
+
+def test_auto_show_safety_and_tips_share_one_rotation_of_rules(project_root, tmp_path):
+    cfg, backend, _, show = _project_show(project_root, tmp_path)
+    rules = {"safety_listen", "safety_seat", "safety_limbs", "safety_belongings", "safety_dark"}
+    try:
+        show.start_auto(0.0)
+        show.handle(Event(GUEST_ARRIVED, 1.0), 1.0)
+        now = 1.0
+        heard = []
+        while len(heard) < 5:
+            assert now < 2000, heard
+            now += 0.25
+            show.tick(now)
+            if show.situation in rules and (not heard or heard[-1] != show.situation):
+                heard.append(show.situation)
+        assert set(heard) == rules                     # every rule once before any repeats
+        assert {show.state for _ in [0]} <= {State.SAFETY, State.TIP}
+    finally:
+        show.stop()
+        backend.close()
+
+
+def test_one_of_picks_from_its_list_and_follows_the_pick(make, character):
+    sits = dict(character.situations)
+    sits["notice"] = replace(sits["story"], one_of=("tip", "wave"), lines=(), motion=None, led=None, then=None)
+    h = make()
+    h.show.c = replace(character, situations=sits)
+    h.event(GUEST_ARRIVED)
+    first = h.show.situation
+    assert h.show.state is State.NOTICE and first in ("tip", "wave")
+    h.show.reset(h.t)
+    h.event(GUEST_ARRIVED)
+    assert h.show.situation in ("tip", "wave") and h.show.situation != first  # rotation, no repeat
+
+
+def _auto_visit_in_greeting(project_root, tmp_path):
+    """An automatic show with a guest who has just been greeted (state NOTICE, situation greeting)."""
+    cfg, backend, rig, show = _project_show(project_root, tmp_path)
+    show.start_auto(0.0)
+    show.handle(Event(GUEST_ARRIVED, 1.0), 1.0)
+    now = 1.0
+    while show.situation != "greeting":
+        now += 0.25
+        show.tick(now)
+    return cfg, backend, show, now
+
+
+def _tick_until_situation_changes(show, now, step=0.25, limit=200.0):
+    start, end = show.situation, now + limit
+    while show.situation == start:
+        assert now < end
+        now += step
+        show.tick(now)
+    return now
+
+
+def test_wave_during_a_line_is_answered_when_it_ends_then_the_show_carries_on(project_root, tmp_path):
+    _, backend, show, now = _auto_visit_in_greeting(project_root, tmp_path)
+    try:
+        show.handle(Event(WAVE, now + 15), now + 15)   # 15 s into the 23 s greeting
+        assert show.state is State.NOTICE and show.situation == "greeting"
+        now = _tick_until_situation_changes(show, now)
+        assert show.state is State.REACT and show.situation == "wave"  # as soon as the greeting ends
+        now = _tick_until_situation_changes(show, now)
+        assert show.state is State.SAFETY                 # then the safety clip, as planned
+    finally:
+        show.stop()
+        backend.close()
+
+
+def test_only_one_wave_is_remembered(project_root, tmp_path):
+    _, backend, show, now = _auto_visit_in_greeting(project_root, tmp_path)
+    try:
+        for t in (14, 15, 16, 17, 18):                   # lots of waves during one line
+            show.handle(Event(WAVE, now + t), now + t)
+        now = _tick_until_situation_changes(show, now)
+        assert show.situation == "wave"
+        now = _tick_until_situation_changes(show, now)
+        assert show.state is State.SAFETY                 # one wave back, not five
+        now = _tick_until(show, State.WATCHING, now)      # and none left over after the safety clip
+        assert show.state is State.WATCHING
+    finally:
+        show.stop()
+        backend.close()
+
+
+def test_a_remembered_wave_is_forgotten_after_remember_s(project_root, tmp_path):
+    _, backend, show, now = _auto_visit_in_greeting(project_root, tmp_path)
+    try:
+        show.handle(Event(WAVE, now + 1), now + 1)       # early in the greeting: > 10 s before it ends
+        now = _tick_until_situation_changes(show, now)
+        assert show.state is State.SAFETY
+    finally:
+        show.stop()
+        backend.close()
+
+
+def test_too_close_during_safety_waits_for_the_clip_and_replaces_a_remembered_wave(project_root, tmp_path):
+    cfg, backend, show, now = _auto_visit_in_greeting(project_root, tmp_path)
+    try:
+        now = _tick_until(show, State.SAFETY, now)
+        clip_s = cfg.character.motions[show.situation].duration  # the clips are 8-14 s long
+        show.handle(Event(WAVE, now + 1), now + 1)
+        show.handle(Event(TOO_CLOSE, now + 2), now + 2)
+        assert show.state is State.SAFETY                 # a safety clip isn't cut off
+        late = now + clip_s - 2                           # still too close: refreshes the memory
+        show.handle(Event(TOO_CLOSE, late), late)
+        now = _tick_until_situation_changes(show, late)
+        assert show.state is State.REACT and show.situation == "too_close"
+        now = _tick_until(show, State.WATCHING, now)      # the wave was replaced, not queued behind it
+    finally:
+        show.stop()
+        backend.close()
+
+
+def test_leaving_forgets_a_remembered_gesture(project_root, tmp_path):
+    _, backend, show, now = _auto_visit_in_greeting(project_root, tmp_path)
+    try:
+        show.handle(Event(WAVE, now + 1), now + 1)
+        show.handle(Event(GUEST_LEFT, now + 2), now + 2)
+        assert show._pending is None
+    finally:
+        show.stop()
+        backend.close()
+
+
+def test_mimic_is_an_extra_in_the_auto_show_and_too_close_ends_it(project_root, tmp_path):
+    cfg, backend, _, show = _project_show(project_root, tmp_path)
+    try:
+        assert "mimic" in cfg.character.show.extras and cfg.character.show.mimic.chance == 0.0
+        show.start_auto(0.0)
+        show.handle(Event(GUEST_ARRIVED, 1.0), 1.0)
+        now = _tick_until(show, State.MIMIC, 1.0, limit=2000.0)
+        show.handle(Event(WAVE, now + 0.1), now + 0.1)
+        assert show.state is State.MIMIC and show._pending is None   # waves aren't remembered while copying
+        show.handle(Event(TOO_CLOSE, now + 0.2), now + 0.2)
+        assert show.state is State.REACT and show.situation == "too_close"
+    finally:
+        show.stop()
+        backend.close()

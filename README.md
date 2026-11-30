@@ -85,9 +85,27 @@ run.bat --backend serial --port COM3  # ...on a specific port
 ```
 
 In the live show, press `q` to return to rest, Enter for the full demo, `1`-`3`
-for an individual demo scene, `4` for sleep/wave/mimic, `5` for Puppeteer, or
-`6` for servo sliders. Guests leaving the camera trigger `UlricGoodbye.wav`.
-Puppeteer and servo sliders return to the resting show when closed.
+for an individual demo scene, `4` for sleep/wave/mimic, `5` for Puppeteer,
+`6` for servo sliders, or `7` for the automatic show. Guests leaving the camera
+trigger `UlricGoodbye.wav`. Puppeteer and servo sliders return to the resting
+show when closed.
+
+**The automatic show** (`7`, or start with `run.bat --auto`) runs the booth
+unattended. Ulric sleeps and snores with the camera on. When a guest arrives,
+lightning wakes him, he greets them (`UlricGreeting.wav`), and gives one safety
+clip picked at random (`UlricSafety1Listen.wav` to `UlricSafety5Dark.wav`, all
+cut from `UlricRideSafety.wav`). While the guest stays, every 4-6 s he does one
+of: another safety clip (no repeats until all five have played), a silent
+failed escape spell, the backstory, or copying the guest's arms.
+He also reacts to waves (`UlricHello.wav`) and getting too close
+(`UlricYell.wav`). A gesture he can't answer straight away (mid-line) is
+remembered (`remember_s`) and answered when the line ends, then the show
+carries on; he only remembers one at a time. Getting too close still cuts
+the backstory, spell or copying short. When the guest leaves he says
+goodbye and goes back to sleep.
+
+A situation with `one_of: [a, b, c]` plays one of those situations instead,
+in a shuffled rotation; choosers with the same list share it.
 
 Video files loop and use their own timeline (frame index / fps), and every
 processed frame goes through the logic, so the same clip produces the same

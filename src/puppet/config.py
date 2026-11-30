@@ -230,6 +230,7 @@ class Situation:
     jaw_cues: tuple[JawCue, ...] = ()
     sound_cues: tuple[SoundCue, ...] = ()
     sound_loop: SoundLoop | None = None
+    one_of: tuple[str, ...] = ()  # non-empty: play one of these situations instead (a rotation, no repeats)
 
 
 @dataclass(frozen=True)
@@ -249,6 +250,7 @@ class Stance:
 class React:
     situation: str
     interrupts: tuple[str, ...]  # show states it may cut short besides watching
+    remember_s: float = 0.0  # if it can't play yet, play it when the current line ends (if within this long)
 
 
 @dataclass(frozen=True)
@@ -278,6 +280,7 @@ class ShowConfig:
     jaw_threshold: float
     mimic: MimicConfig | None = None  # None: no mimic mode
     led_quiet: float = 1.0  # stance light brightness while he's quiet (1.0 = colors as written, used while he talks)
+    auto_sleep: str | None = None  # situation the automatic show sleeps in between guests; None: no automatic show
 
 
 @dataclass(frozen=True)
@@ -537,8 +540,9 @@ def load_vision(path: Path, root: Path) -> VisionConfig:
 
 # Situations the show always plays; extras and reactions name their own.
 REQUIRED_SITUATIONS = ("notice", "safety", "farewell")
-EXTRA_STATES = ("story", "spell", "tip")  # show states that can be extras (each plays the situation of the same name)
-INTERRUPTIBLE_STATES = (*EXTRA_STATES, "mimic")  # states a reaction may list in `interrupts`
+EXTRA_STATES = ("story", "spell", "tip", "mimic")  # show states that can be extras (each plays the situation
+# of the same name; mimic copies the guest's arms and needs show.mimic)
+INTERRUPTIBLE_STATES = EXTRA_STATES  # states a reaction may list in `interrupts`
 GESTURE_EVENTS = (WAVE, ARMS_UP, TOO_CLOSE)
 
 
@@ -629,6 +633,15 @@ def _load_situations(d: dict, w: str, audio_dir: Path, colors: dict[str, str],
     situations: dict[str, Situation] = {}
     for name, sd in sits_d.items():
         sdw = _label(sw, name)
+        if isinstance(sd, dict) and "one_of" in sd:
+            # A chooser: plays one of the listed situations, in a shuffled rotation.
+            if set(sd) != {"one_of"}:
+                raise ConfigError(f"{sdw}: one_of can't be combined with {sorted(set(sd) - {'one_of'})}")
+            choices = _get(sd, "one_of", list, sdw)
+            if not choices or not all(isinstance(c, str) for c in choices):
+                raise ConfigError(f"{_label(sdw, 'one_of')} must list one or more situation names")
+            situations[name] = Situation(lines=(), motion=None, led=None, fx=None, then=None, one_of=tuple(choices))
+            continue
         lines_raw = _get(sd, "lines", list, sdw) if "lines" in sd else []
         duration_s = _num(sd, "duration_s", sdw, lo=0.1) if "duration_s" in sd else None
         interaction_delay_s = (
@@ -720,6 +733,13 @@ def _load_situations(d: dict, w: str, audio_dir: Path, colors: dict[str, str],
 
     for name in REQUIRED_SITUATIONS:
         _ref(name, situations, "situation", f"{sw} (required)")
+    for name, sit in situations.items():
+        for choice in sit.one_of:
+            _ref(choice, situations, "situation", _label(_label(sw, name), "one_of"))
+            if situations[choice].one_of:
+                raise ConfigError(f"{_label(sw, name)}.one_of: {choice!r} is itself a one_of; list its situations")
+        if sit.then is not None and sit.then in situations and situations[sit.then].one_of:
+            raise ConfigError(f"{_label(sw, name)}.then: {sit.then!r} is a one_of; 'then' must name one situation")
     # Follow each `then:` chain to check every link exists and it never loops forever.
     for name, sit in situations.items():
         seen = {name}
@@ -799,7 +819,11 @@ def _load_show(show_d: dict, shw: str, channels: set[str], jaw: str, colors: dic
     for x in extras:
         if x not in EXTRA_STATES:
             raise ConfigError(f"{_label(shw, 'extras')}: {x!r} isn't an extra; choose from {list(EXTRA_STATES)}")
-        _ref(x, situations, "situation", _label(shw, "extras"))
+        if x == "mimic":
+            if "mimic" not in show_d:
+                raise ConfigError(f"{_label(shw, 'extras')}: mimic needs a show.mimic section")
+        else:
+            _ref(x, situations, "situation", _label(shw, "extras"))
     gap = _range_pair(show_d, "extra_gap_s", shw)
 
     reacts_d, rw = _sub(show_d, "reacts", shw)
@@ -813,7 +837,8 @@ def _load_show(show_d: dict, shw: str, channels: set[str], jaw: str, colors: dic
             if s not in INTERRUPTIBLE_STATES:
                 raise ConfigError(f"{_label(ew, 'interrupts')}: can only interrupt {list(INTERRUPTIBLE_STATES)}, got {s!r}")
         reacts[event] = React(_ref(_get(rd, "situation", str, ew), situations, "situation", _label(ew, "situation")),
-                              interrupts)
+                              interrupts,
+                              _num(rd, "remember_s", ew, lo=0.0) if "remember_s" in rd else 0.0)
 
     jaw_d, jw = _sub(show_d, "jaw", shw)
     mimic = None
@@ -831,6 +856,8 @@ def _load_show(show_d: dict, shw: str, channels: set[str], jaw: str, colors: dic
         jaw_threshold=_num(jaw_d, "threshold", jw, 0, 1),
         mimic=mimic,
         led_quiet=_num(show_d, "led_quiet", shw, 0, 1) if "led_quiet" in show_d else 1.0,
+        auto_sleep=(_ref(_get(show_d, "auto_sleep", str, shw), situations, "situation", _label(shw, "auto_sleep"))
+                    if "auto_sleep" in show_d else None),
     )
 
 

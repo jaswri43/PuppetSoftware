@@ -13,6 +13,11 @@ Rules (spec section 9):
     `interrupts:` (waves are ignored during extras)
   - a reaction doesn't restart the wait for the next extra, so a guest who
     keeps waving can't hold extras off forever
+  - a reaction with `remember_s` that can't play yet is remembered and plays
+    as soon as the current line ends, then the show carries on where it was
+    going. Only one is remembered: the same gesture again just refreshes it,
+    and a different one replaces it. It's forgotten after remember_s, and when
+    a guest arrives or leaves. Nothing is remembered during MIMIC or a REACT.
 
 MIMIC (optional, `show.mimic`): on some visits (`chance`), after `wait_s` of
 WATCHING, Ulric copies the guest's arms for up to `duration_s`, ending early
@@ -20,6 +25,10 @@ once their arms have been still for `still_s`. Once per visit. Optional start
 and end situations play a line as it begins and ends. Waves are ignored
 during it; reactions may interrupt it if their `interrupts:` list "mimic".
   - dialogue lines never overlap; ambience and one-shot sounds can layer beneath them
+
+The automatic show (start_auto) runs those visits unattended: Ulric waits in
+SLEEP (the `show.auto_sleep` situation) instead of IDLE, a guest arriving
+starts NOTICE, and after the FAREWELL he goes back to SLEEP.
 
 The blank-Enter demo ends in SLEEP. A guest wave triggers UlricHello.wav and then
 persistent arm mimic; guest-left returns him to sleep.
@@ -34,6 +43,7 @@ from __future__ import annotations
 import logging
 import random
 from enum import Enum
+from typing import Any
 
 from puppet.config import CharacterConfig, JawCue, Line, SoundCue, Stance
 from puppet.events import GUEST_ARRIVED, GUEST_LEFT, WAVE, Event
@@ -98,6 +108,9 @@ AFTER = {
 # After a reaction, wait at least this long before an extra that came due during it.
 AFTER_REACT_PAUSE_S = 3.0
 
+# States in which a gesture that can't be answered yet is remembered (see `remember_s`).
+REMEMBER_IN = (State.NOTICE, State.SAFETY, State.TIP, State.STORY, State.SPELL)
+
 
 class Show:
     def __init__(self, character: CharacterConfig, rig: Rig, audio: AudioPlayer, now: float,
@@ -135,6 +148,9 @@ class Show:
         self._demo_session_active = False
         self._demo_interaction_active = False
         self._single_demo_part = False
+        self._auto = False  # the automatic show: sleep between guests instead of idling
+        self._pending: tuple[str, float] | None = None  # (gesture, when) waiting for the current line to end
+        self._resume: State | None = None  # where a remembered reaction hands back to
         self._sleep_interaction_ready_at = 0.0
         self._wake_to_mimic = False
         self._enter(State.IDLE, now)
@@ -153,15 +169,19 @@ class Show:
                 self._enter(State.REACT, now, "demo_wave_back")
             return
         if name == GUEST_LEFT:
-            if self.state not in (State.IDLE, State.FAREWELL):
+            if self.state not in (State.IDLE, State.SLEEP, State.FAREWELL):
                 self._enter(State.FAREWELL, now)
         elif name == GUEST_ARRIVED:
-            if self.state in (State.IDLE, State.FAREWELL):
+            if self.state in (State.IDLE, State.SLEEP, State.FAREWELL):
                 self._enter(State.NOTICE, now)
         elif name in self.cfg.reacts:
             react = self.cfg.reacts[name]
             if self.state is State.WATCHING or self.state.value in react.interrupts:
+                self._pending = None
                 self._enter(State.REACT, now, react.situation)
+            elif react.remember_s > 0 and self.state in REMEMBER_IN:
+                self._pending = (name, now)  # one slot: a repeat refreshes it, another gesture replaces it
+                log.debug("remembering %s until the line ends", name)
             else:
                 log.debug("ignoring %s during %s", name, self.state.value)
 
@@ -194,8 +214,16 @@ class Show:
             elif self._demo_session_active:
                 self._demo_interaction_active = True
                 self._enter(State.SLEEP, now)
+            elif self._auto and self.state is State.FAREWELL:
+                self._enter(State.SLEEP, now, self.cfg.auto_sleep)
             else:
-                self._enter(AFTER[self.state], now)
+                nxt = self._resume if self.state is State.REACT and self._resume else AFTER[self.state]
+                react = self._take_pending(now) if nxt in (State.SAFETY, State.WATCHING) else None
+                if react is not None:
+                    self._enter(State.REACT, now, react.situation)
+                    self._resume = nxt  # after it, carry on to where the show was going
+                else:
+                    self._enter(nxt, now)
         elif self._mimicking and not self._demo_session_active and self.situation is None and self._mimic_over(now):
             # Mimic ran out of time or the guest stood still: say the end line, if any.
             self._mimicking = False
@@ -232,12 +260,25 @@ class Show:
         if situation not in self.c.situations:
             raise KeyError(f"no situation called {situation!r}")
         self._enter(State.REACT, now, situation)
+        self._resume = None
+
+    def start_auto(self, now: float) -> None:
+        """Start the automatic show: sleep until a guest arrives, run a visit, sleep again."""
+        if self.cfg.auto_sleep is None:
+            raise ValueError("character.yaml has no show.auto_sleep, so there's no automatic show")
+        self._demo_session_active = False
+        self._demo_interaction_active = False
+        self._single_demo_part = False
+        self._wake_to_mimic = False
+        self._auto = True
+        self._enter(State.SLEEP, now, self.cfg.auto_sleep)
 
     def start_demo(self, now: float) -> None:
         """Start the full demo routine and its sleep-to-wave interaction loop."""
         if self._demo_session_active and not self._demo_interaction_active:
             log.info("demo sequence is already running")
             return
+        self._auto = False
         self._demo_session_active = True
         self._demo_interaction_active = False
         self._single_demo_part = False
@@ -248,6 +289,7 @@ class Show:
         """Play only one of the demo's three dialogue scenes, then return to idle."""
         if situation not in ("demo_greeting", "demo_backstory", "demo_ride_safety"):
             raise ValueError(f"{situation!r} is not a standalone demo scene")
+        self._auto = False
         self._demo_session_active = False
         self._demo_interaction_active = False
         self._single_demo_part = True
@@ -256,6 +298,7 @@ class Show:
 
     def start_interaction(self, now: float) -> None:
         """Start the sleep/wave/mimic interaction without playing the demo scenes."""
+        self._auto = False
         self._demo_session_active = True
         self._demo_interaction_active = True
         self._single_demo_part = False
@@ -264,6 +307,7 @@ class Show:
 
     def reset(self, now: float) -> None:
         """Go straight back to IDLE (no farewell), cutting off whatever is happening."""
+        self._auto = False
         self._demo_session_active = False
         self._demo_interaction_active = False
         self._single_demo_part = False
@@ -280,6 +324,9 @@ class Show:
         if state is not self.state:
             log.info("show: %s -> %s", self.state.value, state.value)
         previous = self.state
+        self._resume = None
+        if state in (State.IDLE, State.SLEEP, State.NOTICE, State.FAREWELL):
+            self._pending = None  # a gesture from the last guest doesn't carry over
         if state is State.IDLE:
             self.audio.stop_all()
             if self.cfg.idle.ambience is not None:
@@ -339,6 +386,11 @@ class Show:
 
     def _play(self, name: str, now: float) -> None:
         sit = self.c.situations[name]
+        if sit.one_of:
+            # A chooser: pick one of its situations. Choosers listing the same
+            # situations share a rotation, so `safety` and `tip` don't repeat each other.
+            name = self._pick(sit.one_of, sit.one_of)
+            sit = self.c.situations[name]
         line = self._pick(name, sit.lines) if sit.lines else None
         self.situation, self.line = name, line.text if line is not None else None
         if line is not None:
@@ -397,8 +449,8 @@ class Show:
             self.audio.play_effect(cue.sound.path, cue.sound.volume)
             self._sound_cue_index += 1
 
-    def _pick(self, name: str, lines: tuple[Line, ...]) -> Line:
-        """Random line, no repeats until every line has been used, never the same twice in a row."""
+    def _pick(self, name, lines: tuple) -> Any:
+        """Random item, no repeats until every one has been used, never the same twice in a row."""
         bag = self._bags.get(name)
         if not bag:
             bag = self._bags[name] = list(lines)
@@ -407,6 +459,15 @@ class Show:
                 bag[0], bag[-1] = bag[-1], bag[0]
         line = self._last_line[name] = bag.pop()
         return line
+
+    def _take_pending(self, now: float):
+        """The remembered reaction, if it's still fresh; clears the slot either way."""
+        pending, self._pending = self._pending, None
+        if pending is None:
+            return None
+        name, at = pending
+        react = self.cfg.reacts[name]
+        return react if now - at <= react.remember_s else None
 
     def _mimic_over(self, now: float) -> bool:
         m = self.cfg.mimic

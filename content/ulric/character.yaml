@@ -135,6 +135,42 @@ motions:
            [58.7, 0.32], [58.86, 0.0], [59.3, 0.32], [59.46, 0.0],
            [59.9, 0.32], [60.06, 0.0], [60.885, 0.0]]
 
+  # The automatic show plays the ride safety speech as five clips, cut from
+  # UlricRideSafety.wav at its pauses. These are demo_ride_safety's gestures
+  # cut at the same points, so each starts at 0 with its own clip.
+  safety_listen:     # 0-12.5 s of the speech: the ride is dangerous, so listen
+    head: [[0, 0.98], [12.5, 0.98]]
+    tilt: [[0, 0.0], [12.5, 0.0]]
+    larm: [[0, 0.0], [12.5, 0.0]]
+    rarm: [[0, 0.0], [3.0, 0.0], [3.55, 1.0], [3.6, 1.0], [4.15, 0.0], [12.5, 0.0]]
+  safety_seat:       # 14.4-24.6 s: pull the harness down, follow the attendant
+    head: [[0, 0.98], [10.2, 0.98]]
+    tilt: [[0, 0.0], [10.2, 0.0]]
+    larm: [[0, 0.0], [0.6, 0.0], [1.2, 1.0], [2.6, 1.0], [4.6, 0.2], [6.0, 0.2], [6.1, 0.0], [10.2, 0.0]]
+    rarm: [[0, 0.0], [0.6, 0.0], [1.2, 1.0], [2.6, 1.0], [4.6, 0.2], [6.0, 0.2], [6.1, 0.0], [10.2, 0.0]]
+  safety_limbs:      # 25.1-33.1 s: keep your limbs inside (the scream is at 5.65)
+    head: [[0, 0.98], [5.65, 0.98], [6.15, 0.1], [6.9, 0.1], [7.4, 0.98], [8.0, 0.98]]
+    tilt: [[0, 0.0], [5.65, 0.0], [6.15, 1.0], [6.9, 1.0], [7.4, 0.0], [8.0, 0.0]]
+    larm: [[0, 0.1], [0.9, 1.0], [5.65, 1.0], [5.8, 0.0], [8.0, 0.0]]
+    rarm: [[0, 0.1], [0.9, 1.0], [7.7, 1.0], [7.9, 0.0], [8.0, 0.0]]
+  safety_belongings: # 35.0-45.0 s: stow loose items in the pouch under the seat
+    head: [[0, 0.98], [10.0, 0.98]]
+    tilt: [[0, 0.0], [2.0, 0.0], [2.3, -0.5], [3.2, -0.5], [4.0, 0.0], [10.0, 0.0]]
+    larm: [[0, 0.0], [0.5, 0.35], [1.5, 0.25], [2.5, 0.4], [3.5, 0.25], [4.5, 0.4], [5.5, 0.25],
+           [6.5, 0.4], [7.0, 0.35], [9.0, 0.0], [10.0, 0.0]]
+    rarm: [[0, 0.0], [0.5, 0.35], [2.0, 0.35], [2.2, 0.65], [2.4, 0.35], [2.6, 0.65], [2.8, 0.35],
+           [3.0, 0.65], [3.2, 0.35], [3.5, 0.4], [4.0, 0.28], [5.0, 0.42], [6.0, 0.3], [7.0, 0.35],
+           [9.0, 0.0], [10.0, 0.0]]
+  safety_dark:       # 46.5 s-end: no lights or flash, leave if you fear the dark, laugh
+    head: [[0, 0.98], [14.385, 0.98]]
+    tilt: [[0, 0.0], [14.385, 0.0]]
+    larm: [[0, 0.0], [1.65, 0.0], [2.25, 1.0], [2.3, 1.0], [2.9, 0.0], [11.9, 0.0], [12.02, 0.32],
+           [12.18, 0.0], [12.5, 0.32], [12.66, 0.0], [13.1, 0.32], [13.26, 0.0], [13.6, 0.32],
+           [13.75, 0.0], [14.385, 0.0]]
+    rarm: [[0, 0.0], [1.65, 0.0], [2.25, 1.0], [2.3, 1.0], [2.9, 0.0], [11.5, 0.0], [11.62, 0.32],
+           [11.78, 0.0], [12.2, 0.32], [12.36, 0.0], [12.8, 0.32], [12.96, 0.0], [13.4, 0.32],
+           [13.56, 0.0], [14.385, 0.0]]
+
 # Show behavior. States and rules are described in src/puppet/show/show.py.
 show:
   # Stances: what Ulric does between situations. pose = channel positions
@@ -148,22 +184,33 @@ show:
   led_quiet: 0.3
   idle:     {pose: {head: 0.0}, led: booth_blue, fx: MOON, ambience: {file: demo_ambience.wav, volume: 0.5}}
   watching: {pose: {head: 0.9}, led: demo_blue, fx: "AMBIENT demo_blue"}
-  extras: [story, spell, tip]  # picked at random while a guest is waiting
-  extra_gap_s: [10.0, 15.0]    # quiet time before each extra (random in this range)
+  # Automatic show (key 7, or run.bat --auto): Ulric sleeps in this situation
+  # with the camera on until a guest arrives, and goes back to it after the
+  # farewell. A visit is notice -> safety -> watching, with the extras below.
+  auto_sleep: asleep
+  # Extras: picked at random while a guest is waiting, never the same one twice
+  # in a row. tip = another safety rule, spell = a failed escape spell,
+  # story = the backstory, mimic = he copies the guest's arms (see mimic: below).
+  extras: [tip, spell, story, mimic]
+  extra_gap_s: [4.0, 6.0]      # quiet time before each extra (random in this range)
   # Gesture -> situation. Reactions start from WATCHING; `interrupts` lists
-  # extras they may also cut short. Unlisted gestures (arms_up) are ignored.
+  # extras they may also cut short. Any other time, a reaction with
+  # `remember_s` waits for the current line to end and plays then, if the
+  # gesture was seen within that many seconds (one remembered at a time).
+  # Waves are ignored while he's copying the guest. Unlisted gestures
+  # (arms_up) are ignored.
   reacts:
-    wave: {situation: wave}
-    too_close: {situation: too_close, interrupts: [story, spell, mimic]}
+    wave: {situation: wave, remember_s: 10.0}
+    too_close: {situation: too_close, interrupts: [story, spell, mimic], remember_s: 5.0}
     # arms_up: {situation: ...}   # undecided (spec section 9): add a situation to react
   jaw:
     channel: jaw
     threshold: 0.1   # loudness below this keeps the jaw shut (stops chattering on quiet sounds)
-  # Mimic: Ulric copies the guest's arms. Spec defaults (proposed). Waves are
-  # ignored during it. Delete this block to turn mimic off.
+  # Mimic: Ulric copies the guest's arms. In the automatic show it's one of
+  # the extras above. Waves are ignored during it.
   mimic:
-    chance: 0.6               # chance per visit
-    wait_s: [5.0, 12.0]       # time watching before it starts (random in this range)
+    chance: 0.0               # chance per visit of also starting on its own timer (off: it's an extra)
+    wait_s: [5.0, 12.0]       # time watching before that timer starts it (random in this range)
     duration_s: 15.0          # longest it runs
     still_s: 4.0              # ends early once the guest's arms are still this long
     still_threshold_sw: 0.3   # wrist movement, in shoulder widths, that counts as moving
@@ -177,8 +224,9 @@ show:
     # shoulder). Tune with real guests; kids' arms are shorter.
     wrist_range_sw: [1.2, -0.7]
     smoothing_s: 0.15         # smooths out pose jitter (bigger = smoother but laggier)
-    start: mimic_start        # optional line as it begins
-    end: mimic_end            # optional line when it ends
+    # Optional lines as it begins and ends, once recorded, e.g.
+    # start: mimic_start      (a situation with the line)
+    # end: mimic_end
 
 # Situations: one beat of the show. Each plays one of its lines (random, no
 # repeats until all have been used) with an optional motion, led color and
@@ -191,8 +239,7 @@ show:
 # in the debug window and the jaw moves for about as long as it takes to say.
 # sound_loop repeats one non-dialogue WAV, leaving gap_s seconds of silence.
 #
-# PLACEHOLDER LINES: written to the spec's personality to test the show
-# flow. Replace with the real script.
+# The text of a recorded line is the subtitle in the debug window.
 situations:
   demo_intro:
     duration_s: 5.0
@@ -278,52 +325,119 @@ situations:
     motion: wave_back
     lines:
       - {text: "Ulric hello", file: UlricHello.wav, volume: 1.0}
+  # ---- The automatic show (key 7, or run.bat --auto) ----
+  # Nobody there: asleep and snoring, camera on (show.auto_sleep).
+  asleep:
+    motion: demo_sleep
+    fx: "AMBIENT demo_blue"
+    ambience: {file: demo_ambience.wav, volume: 0.5}
+    sound_loop: {file: UlricSnore.wav, volume: 1.0, gap_s: 0.75}
+  # A guest arrives: the lightning wakes him and he greets them.
   notice:
-    motion: wake_up
+    motion: demo_jolt
+    fx: "LIGHTNING demo_blue"
+    sound:
+      - {file: thunder.wav, volume: 1.0}
+      - {file: UlricYell.wav, volume: 1.0}
+    jaw_open_s: 2.0
+    then: greeting
+  greeting:
+    motion: demo_greeting
     lines:
-      - "Oh. More of you."
-      - "Don't stare. I was a sorcerer once, you know."
-      - "Ah. Fresh riders. Lucky you."
-  # Every visit gets two tips: this one always, then one from `tip`.
+      - {text: "Ulric greeting", file: UlricGreeting.wav, volume: 1.0}
+    fx_cues:
+      - at_s: 13.5
+        fx: "FADE dark_red"
+  safety_listen:
+    motion: safety_listen
+    lines:
+      - {text: "This ride is dangerous. Listen to my warnings.", file: UlricSafety1Listen.wav, volume: 1.0}
+  # Then one safety clip, picked at random. Only the guest leaving can cut it
+  # short. `tip` (an extra) plays another one while the guest waits. They share
+  # one rotation, so a guest won't hear the same clip twice until all five have played.
   safety:
-    motion: lecture
-    lines:
-      - "Hands, arms, feet and legs stay inside the vehicle. Ask me how I learned."
-    then: tip
-  # The other tips. Also an extra, so guests who stay longer hear more of them
-  # (shared rotation: no repeats until all have been said).
+    one_of: [safety_listen, safety_seat, safety_limbs, safety_belongings, safety_dark]
   tip:
-    motion: lecture
+    one_of: [safety_listen, safety_seat, safety_limbs, safety_belongings, safety_dark]
+  safety_seat:
+    motion: safety_seat
     lines:
-      - "Stay seated, back against the seat, until the ride comes to a complete stop."
-      - "Secure your hats, phones and anything loose. The ride keeps what it takes."
-      - "If your restraint won't close, tell an attendant. Mine never opens."
-  # The story: beats played in order, one line each. Leaving or getting too
-  # close can cut in between beats. Placeholder until the backstory is final.
+      - {text: "Pull your harness all the way down. Follow the attendant.", file: UlricSafety2Seat.wav, volume: 1.0}
+  safety_limbs:
+    motion: safety_limbs
+    lines:
+      - {text: "Keep all limbs inside the vehicle, unless you plan on losing one.", file: UlricSafety3Limbs.wav, volume: 1.0}
+    fx_cues:
+      - at_s: 5.65
+        fx: "FLASH dark_red"
+    sound_cues:
+      - at_s: 5.65
+        sound: {file: Scream.wav, volume: 1.0}
+    jaw_cues:
+      - at_s: 5.65
+        duration_s: 2.25
+  safety_belongings:
+    motion: safety_belongings
+    lines:
+      - {text: "My spells jump between objects. Store loose belongings in the pouch under your seat.", file: UlricSafety4Belongings.wav, volume: 1.0}
+  safety_dark:
+    motion: safety_dark
+    lines:
+      - {text: "No lights or flash photography. Afraid of the dark? Leave now. (laughs)", file: UlricSafety5Dark.wav, volume: 1.0}
+    fx_cues:
+      - at_s: 1.65
+        fx: "LIGHTNING demo_blue"
+      - at_s: 4.5
+        fx: "CANDLE candle_orange"
+      - at_s: 6.5
+        fx: "CANDLEOUT candle_orange"
+      - at_s: 13.0
+        fx: "SOLID black"
+  # An extra while the guest waits: how he came to be a puppet.
   story:
-    motion: storytelling
-    lines: ["I was the most feared sorcerer in the land."]
-    then: story_2
-  story_2:
+    motion: demo_backstory
+    lines:
+      - {text: "Ulric backstory", file: UlricBackstory.wav, volume: 1.0}
+    fx_cues:
+      - at_s: 3.0
+        fx: "FADETO demo_gold"
+      - at_s: 10.0
+        fx: "EDGEOUT demo_gold"
+      - at_s: 18.25
+        fx: BATTLE
+      - at_s: 25.0
+        fx: "FADETO dark_pink"
+      - at_s: 28.0
+        fx: "FADEAMBIENT demo_blue"
+  wave:
+    motion: wave_back
+    lines:
+      - {text: "Ulric hello", file: UlricHello.wav, volume: 1.0}
+  too_close:
+    motion: recoil
+    fx: FLASH alarm
+    sound:
+      - {file: UlricYell.wav, volume: 1.0}
+    jaw_open_s: 1.0
+  farewell:
     motion: nod
-    lines: ["Then a crow dropped a twig in my morning potion."]
-    then: story_3
-  story_3:
-    motion: sigh
-    lines: ["One sip. Now I'm strings and painted wood. In an indestructible booth."]
+    lines:
+      - {text: "Goodbye", file: UlricGoodbye.wav, volume: 1.0}
+
+  # A failed escape spell: he strains with both arms up under rainbow light,
+  # it fizzles, and he collapses. Silent for now; add `lines:` once recorded
+  # (ideas: "By the dark moon and the wretched crow, walls of this booth,
+  # release me!" then "Nothing. Of course.").
   spell:
     motion: conjure
     fx: RAINBOW
-    lines:
-      - "By the dark moon and the wretched crow, walls of this booth, release me!"
-      - "Ancient powers, hear me! Unbind Ulric!"
     then: spell_fail
   spell_fail:
     motion: slump
     fx: FIZZLE
-    lines:
-      - "Nothing. Of course."
-      - "Still indestructible. Wonderful."
+
+  # ---- Not used yet: placeholder text, waiting for recordings ----
+  # Add these to show.mimic as start: / end: once they have recorded lines.
   mimic_start:
     lines:
       - "Stop copying me. No, wait. I'll copy YOU."
@@ -332,19 +446,3 @@ situations:
     lines:
       - "Boring. Truly boring."
       - "Enough. My strings are tired."
-  wave:
-    motion: wave_back
-    lines:
-      - "Yes, yes, hello. Put your arm down."
-      - "Waving. How original."
-      - "I'd wave back, but someone has my strings."
-  too_close:
-    motion: recoil
-    fx: FLASH alarm
-    lines:
-      - "Back up! This is my booth!"
-      - "Personal space! I barely have any!"
-  farewell:
-    motion: nod
-    lines:
-      - {text: "Goodbye", file: UlricGoodbye.wav, volume: 1.0}

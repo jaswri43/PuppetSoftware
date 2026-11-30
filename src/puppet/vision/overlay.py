@@ -77,7 +77,7 @@ class Overlay:
             self.last_key = "q"
         elif key in (10, 13):
             self.last_key = "enter"
-        elif char and char in "123456":
+        elif char and char in "1234567":
             self.last_key = char
         if char == "m":
             self.mirror = not self.mirror

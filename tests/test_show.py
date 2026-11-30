@@ -1126,3 +1126,67 @@ def test_mimic_is_an_extra_in_the_auto_show_and_too_close_ends_it(project_root, 
     finally:
         show.stop()
         backend.close()
+
+
+def test_mimic_gets_mad_if_the_guest_keeps_yanking_his_arms(project_root, tmp_path):
+    cfg, backend, _, show = _project_show(project_root, tmp_path)
+    m = cfg.character.show.mimic
+    try:
+        show.start_auto(0.0)
+        show.handle(Event(GUEST_ARRIVED, 1.0), 1.0)
+        now = _tick_until(show, State.MIMIC, 1.0, limit=2000.0)
+        assert show.line == "What's this? I sense a voodoo curse binds us together."
+        start = now
+        up = True
+        while show.situation != "mimic_mad":          # wave both arms up and down nonstop
+            assert now < start + m.duration_s, "never got mad"
+            now += 0.25
+            up = not up
+            show.observe(make_pose(now, left_wrist=(0.35, 0.3 if up else 0.7), right_wrist=(0.65, 0.3 if up else 0.7)), now)
+            show.tick(now)
+        assert show.state is State.MIMIC and not show._mimicking
+        assert now - start >= m.mad_after_s
+        assert show.line == "Quit this tomfoolery. This is not a joke."
+        now = _tick_until_situation_changes(show, now)
+        assert show.situation == "mimic_end"           # then the curse lifts
+        now = _tick_until(show, State.WATCHING, now)
+    finally:
+        show.stop()
+        backend.close()
+
+
+def test_mimic_doesnt_get_mad_if_the_guest_holds_still(project_root, tmp_path):
+    cfg, backend, _, show = _project_show(project_root, tmp_path)
+    try:
+        show.start_auto(0.0)
+        show.handle(Event(GUEST_ARRIVED, 1.0), 1.0)
+        now = _tick_until(show, State.MIMIC, 1.0, limit=2000.0)
+        seen = set()
+        while show.state is State.MIMIC:
+            now += 0.25
+            show.observe(make_pose(now), now)
+            show.tick(now)
+            seen.add(show.situation)
+        assert "mimic_end" in seen and "mimic_mad" not in seen
+    finally:
+        show.stop()
+        backend.close()
+
+
+def test_both_spells_play_and_only_the_moon_spell_gets_nothing_of_course(project_root, tmp_path):
+    _, backend, _, show = _project_show(project_root, tmp_path)
+    try:
+        chains = []
+        for _ in range(2):                              # the rotation plays each spell once
+            show.perform("spell", 0.0)
+            chain, now = [show.situation], 0.0
+            while show.state is State.REACT:
+                now += 0.25
+                show.tick(now)
+                if show.state is State.REACT and show.situation != chain[-1]:
+                    chain.append(show.situation)
+            chains.append(chain)
+        assert sorted(chains) == [["spell_moon", "spell_fail"], ["spell_voodoo"]]
+    finally:
+        show.stop()
+        backend.close()

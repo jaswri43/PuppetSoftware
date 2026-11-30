@@ -19,10 +19,12 @@ Rules (spec section 9):
     and a different one replaces it. It's forgotten after remember_s, and when
     a guest arrives or leaves. Nothing is remembered during MIMIC or a REACT.
 
-MIMIC (optional, `show.mimic`): on some visits (`chance`), after `wait_s` of
-WATCHING, Ulric copies the guest's arms for up to `duration_s`, ending early
-once their arms have been still for `still_s`. Once per visit. Optional start
-and end situations play a line as it begins and ends. Waves are ignored
+MIMIC (optional, `show.mimic`): as an extra, or on some visits (`chance`) after
+`wait_s` of WATCHING, Ulric copies the guest's arms for up to `duration_s`,
+ending early once their arms have been still for `still_s`. Optional start
+and end situations play a line as it begins and ends. With `mad`, a guest who
+keeps their arms moving nonstop for `mad_busy_s` (at least `mad_after_s` in)
+gets that situation instead, which ends it. Waves are ignored
 during it; reactions may interrupt it if their `interrupts:` list "mimic".
   - dialogue lines never overlap; ambience and one-shot sounds can layer beneath them
 
@@ -224,6 +226,10 @@ class Show:
                     self._resume = nxt  # after it, carry on to where the show was going
                 else:
                     self._enter(nxt, now)
+        elif self._mimicking and not self._demo_session_active and self.situation is None and self._mimic_mad(now):
+            # The guest won't stop yanking his arms around: he gets mad, which ends it.
+            self._mimicking = False
+            self._play(self.cfg.mimic.mad, now)
         elif self._mimicking and not self._demo_session_active and self.situation is None and self._mimic_over(now):
             # Mimic ran out of time or the guest stood still: say the end line, if any.
             self._mimicking = False
@@ -468,6 +474,11 @@ class Show:
         name, at = pending
         react = self.cfg.reacts[name]
         return react if now - at <= react.remember_s else None
+
+    def _mimic_mad(self, now: float) -> bool:
+        m = self.cfg.mimic
+        return (m.mad is not None and now - self._mimic_start >= m.mad_after_s
+                and self.mimic.busy_for(now) >= m.mad_busy_s)
 
     def _mimic_over(self, now: float) -> bool:
         m = self.cfg.mimic

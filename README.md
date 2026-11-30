@@ -95,10 +95,12 @@ unattended. Ulric sleeps and snores with the camera on. When a guest arrives,
 lightning wakes him, he greets them (`UlricGreeting.wav`), and gives one safety
 clip picked at random (`UlricSafety1Listen.wav` to `UlricSafety5Dark.wav`, all
 cut from `UlricRideSafety.wav`). While the guest stays, every 4-6 s he does one
-of: another safety clip (no repeats until all five have played), a silent
-failed escape spell, the backstory, or copying the guest's arms.
+of: another safety clip (no repeats until all five have played), one of two
+failed escape spells, the backstory, or copying the guest's arms (a "voodoo
+curse": `MimicCurse.wav` to start, `MimicCurseLifted.wav` to end, and
+`MadAtMimic.wav` first if the guest keeps yanking his arms around nonstop).
 He also reacts to waves (`UlricHello.wav`) and getting too close
-(`UlricYell.wav`). A gesture he can't answer straight away (mid-line) is
+(`BACKUP.wav`). A gesture he can't answer straight away (mid-line) is
 remembered (`remember_s`) and answered when the line ends, then the show
 carries on; he only remembers one at a time. Getting too close still cuts
 the backstory, spell or copying short. When the guest leaves he says

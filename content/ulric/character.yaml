@@ -64,6 +64,18 @@ motions:
     larm: [[0, 0.0], [0.8, 0.35], [2.0, 0.25], [3.0, 0.0]]
     head: [[0, 0.9], [1.0, 1.0], [3.0, 0.9]]
     tilt: [[0, 0.0], [0.8, 0.4], [2.2, 0.4], [3.0, 0.0]]
+  conjure_moon: # the dark moon spell (5.7 s): both arms up, shaking with effort the whole time
+    head: [[0, 0.9], [0.5, 1.0], [5.7, 1.0]]
+    larm: [[0, 0.0], [0.6, 0.85], [1.0, 0.7], [1.4, 0.9], [1.8, 0.7], [2.2, 0.9], [2.6, 0.7], [3.0, 0.9],
+           [3.4, 0.7], [3.8, 0.9], [4.2, 0.7], [4.6, 0.9], [5.0, 0.7], [5.4, 0.9], [5.7, 0.8]]
+    rarm: [[0, 0.0], [0.6, 0.85], [1.0, 0.9], [1.4, 0.7], [1.8, 0.9], [2.2, 0.7], [2.6, 0.9], [3.0, 0.7],
+           [3.4, 0.9], [3.8, 0.7], [4.2, 0.9], [4.6, 0.7], [5.0, 0.9], [5.4, 0.7], [5.7, 0.8]]
+  conjure_voodoo: # the voodoo spell (5.9 s): shakes through the chant, collapses at "agh" (3.45 s), recovers
+    head: [[0, 0.9], [0.5, 1.0], [3.45, 1.0], [4.05, 0.1], [5.0, 0.1], [5.9, 0.9]]
+    larm: [[0, 0.0], [0.6, 0.85], [1.0, 0.7], [1.4, 0.9], [1.8, 0.7], [2.2, 0.9], [2.6, 0.7], [3.0, 0.9],
+           [3.45, 0.8], [3.75, 0.0], [5.9, 0.0]]
+    rarm: [[0, 0.0], [0.6, 0.85], [1.0, 0.9], [1.4, 0.7], [1.8, 0.9], [2.2, 0.7], [2.6, 0.9], [3.0, 0.7],
+           [3.45, 0.8], [3.75, 0.0], [5.9, 0.0]]
   conjure:     # both arms up, shaking with effort
     head: [[0, 0.9], [0.5, 1.0], [2.6, 1.0], [3.0, 0.9]]
     larm: [[0, 0.0], [0.6, 0.85], [1.0, 0.7], [1.4, 0.9], [1.8, 0.7], [2.2, 0.9], [3.0, 0.8]]
@@ -224,9 +236,13 @@ show:
     # shoulder). Tune with real guests; kids' arms are shorter.
     wrist_range_sw: [1.2, -0.7]
     smoothing_s: 0.15         # smooths out pose jitter (bigger = smoother but laggier)
-    # Optional lines as it begins and ends, once recorded, e.g.
-    # start: mimic_start      (a situation with the line)
-    # end: mimic_end
+    start: mimic_start        # line as it begins
+    end: mimic_end            # line when it ends
+    # A guest who keeps his arms moving nonstop gets scolded, which ends it
+    # (mimic_mad then goes on to mimic_end).
+    mad: mimic_mad
+    mad_after_s: 5.0          # only once it has been running this long
+    mad_busy_s: 3.0           # ...and their arms have been moving without a pause this long
 
 # Situations: one beat of the show. Each plays one of its lines (random, no
 # repeats until all have been used) with an optional motion, led color and
@@ -416,33 +432,51 @@ situations:
   too_close:
     motion: recoil
     fx: FLASH alarm
-    sound:
-      - {file: UlricYell.wav, volume: 1.0}
-    jaw_open_s: 1.0
+    lines:
+      - {text: "Back up! This is my booth!", file: BACKUP.wav, volume: 1.0}
   farewell:
     motion: nod
     lines:
       - {text: "Goodbye", file: UlricGoodbye.wav, volume: 1.0}
 
-  # A failed escape spell: he strains with both arms up under rainbow light,
-  # it fizzles, and he collapses. Silent for now; add `lines:` once recorded
-  # (ideas: "By the dark moon and the wretched crow, walls of this booth,
-  # release me!" then "Nothing. Of course.").
+  # A failed escape spell, one of two: he strains with both arms up under
+  # rainbow light, it fizzles, and he collapses.
   spell:
-    motion: conjure
+    one_of: [spell_moon, spell_voodoo]
+  spell_moon:
+    motion: conjure_moon
     fx: RAINBOW
+    lines:
+      - {text: "By the dark moon and the wretched crow, by these walls, release me!", file: FailedGetOutOfJailFreeSpell.wav, volume: 1.0}
     then: spell_fail
   spell_fail:
     motion: slump
     fx: FIZZLE
+    lines:
+      - {text: "Nothing, of course.", file: GeneralSpellFailed.wav, volume: 1.0}
+  spell_voodoo:       # the failure is in the recording: "agh" at 3.45 s
+    motion: conjure_voodoo
+    fx: RAINBOW
+    lines:
+      - {text: "(chanting) ...Agh! My spell is not working.", file: FailedVoodooReleaseSpell.wav, volume: 1.0}
+    fx_cues:
+      - at_s: 3.45
+        fx: FIZZLE
 
-  # ---- Not used yet: placeholder text, waiting for recordings ----
-  # Add these to show.mimic as start: / end: once they have recorded lines.
+  # Copying the guest's arms (show.mimic): a curse binds them together, purple
+  # while it lasts. If the guest yanks him around nonstop he scolds them first.
   mimic_start:
+    fx: "FADETO magic"
     lines:
-      - "Stop copying me. No, wait. I'll copy YOU."
-      - "Let's see how YOU like it."
+      - {text: "What's this? I sense a voodoo curse binds us together.", file: MimicCurse.wav, volume: 1.0}
+  mimic_mad:
+    motion: lecture
+    fx: "FADETO dark_red"
+    lines:
+      - {text: "Quit this tomfoolery. This is not a joke.", file: MadAtMimic.wav, volume: 1.0}
+    then: mimic_end
   mimic_end:
+    motion: sigh
+    fx: "FADEAMBIENT demo_blue"
     lines:
-      - "Boring. Truly boring."
-      - "Enough. My strings are tired."
+      - {text: "Ah, the curse has been lifted. My arms were getting quite tired.", file: MimicCurseLifted.wav, volume: 1.0}

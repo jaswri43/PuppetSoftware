@@ -267,6 +267,9 @@ class MimicConfig:
     smoothing_s: float
     start: str | None                      # situation played as it begins
     end: str | None                        # situation played when it ends
+    mad: str | None = None                 # situation played instead, ending it early, if the guest won't stop moving
+    mad_after_s: float = 0.0               # ...once it has run at least this long
+    mad_busy_s: float = 0.0                # ...and their arms have been moving nonstop this long
 
 
 @dataclass(frozen=True)
@@ -880,6 +883,9 @@ def _load_mimic(md: dict, mw: str, channels: set[str], jaw: str,
         smoothing_s=_num(md, "smoothing_s", mw, lo=0),
         start=_ref(md["start"], situations, "situation", _label(mw, "start")) if "start" in md else None,
         end=_ref(md["end"], situations, "situation", _label(mw, "end")) if "end" in md else None,
+        mad=_ref(md["mad"], situations, "situation", _label(mw, "mad")) if "mad" in md else None,
+        mad_after_s=_num(md, "mad_after_s", mw, lo=0) if "mad" in md else 0.0,
+        mad_busy_s=_num(md, "mad_busy_s", mw, lo=0.1) if "mad" in md else 0.0,
     )
 
 
